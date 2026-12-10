@@ -1,20 +1,25 @@
 import type {
   ArticleDetail,
   ArticleSummary,
+  ArticleTemplate,
   ArticleType,
   ArticleVersion,
   AttachmentRef,
   CreateArticleInput,
   CreateFolderInput,
+  DeleteFoldersOptions,
   EditArticleInput,
   EditFolderInput,
   FolderNode,
+  MyWorkStageCount,
+  QuickAccessList,
   UserProfile,
 } from '@/types'
 import type { RequestAuth } from './http'
 import * as authApi from './auth'
 import * as foldersApi from './folders'
 import * as articlesApi from './articles'
+import * as workspaceApi from './workspace'
 import { getDemoStore, resetDemoStore } from './demo/demoAdapter'
 
 export type ApiClient = {
@@ -25,12 +30,19 @@ export type ApiClient = {
   loadMoreFolderChildren: (folder: FolderNode) => Promise<FolderNode>
   createFolder: (input: CreateFolderInput) => Promise<FolderNode>
   editFolder: (input: EditFolderInput) => Promise<FolderNode>
-  deleteFolder: (id: string) => Promise<void>
+  /** Native multi-id delete (`DELETE /kb/folder/{ids}`). */
+  deleteFolders: (ids: string[], options?: DeleteFoldersOptions) => Promise<void>
   moveFolder: (folderId: string, destinationParentId: string) => Promise<void>
   copyFolder: (folderId: string, destinationParentId: string) => Promise<FolderNode | void>
   listArticles: (folderId: string, language?: string) => Promise<ArticleSummary[]>
   getArticle: (id: string, language?: string) => Promise<ArticleDetail>
-  createArticle: (input: CreateArticleInput) => Promise<ArticleDetail>
+  /**
+   * `languageId` = numeric KB language id when known (user profile);
+   * `departmentName` lets the live client look it up otherwise.
+   */
+  createArticle: (
+    input: CreateArticleInput & { languageId?: string; departmentName?: string },
+  ) => Promise<ArticleDetail>
   editArticle: (input: EditArticleInput) => Promise<ArticleDetail>
   deleteArticle: (id: string, language?: string) => Promise<void>
   deleteArticles: (ids: string[], language?: string) => Promise<void>
@@ -63,6 +75,13 @@ export type ApiClient = {
   ) => Promise<ArticleDetail>
   getVersions: (id: string, language?: string) => Promise<ArticleVersion[]>
   listArticleTypes: () => Promise<ArticleType[]>
+  listArticleTemplates: (articleTypeId: string, language?: string) => Promise<ArticleTemplate[]>
+  getArticleTemplate: (templateId: string, language?: string) => Promise<ArticleTemplate>
+  listMyWork: (language?: string, reviewStage?: string) => Promise<ArticleSummary[]>
+  getMyWorkSummary: (language?: string) => Promise<MyWorkStageCount[]>
+  listSuggestionsToReview: (language?: string) => Promise<ArticleSummary[]>
+  listQuickAccessLists: (language?: string) => Promise<QuickAccessList[]>
+  listQuickAccessArticles: (listId: string, language?: string) => Promise<ArticleSummary[]>
   getAttachments: (id: string, language?: string) => Promise<AttachmentRef[]>
   getNotes: (id: string, language?: string) => Promise<string>
   searchArticles: (query: string, language?: string) => Promise<ArticleSummary[]>
@@ -88,7 +107,7 @@ export function createDemoClient(): ApiClient {
     }),
     createFolder: async (input) => store.createFolder(input),
     editFolder: async (input) => store.editFolder(input),
-    deleteFolder: async (id) => store.deleteFolder(id),
+    deleteFolders: async (ids) => store.deleteFolders(ids),
     moveFolder: async (folderId, dest) => {
       store.moveFolder(folderId, dest)
     },
@@ -115,6 +134,13 @@ export function createDemoClient(): ApiClient {
     publish: async (id) => store.publish(id),
     getVersions: async (id) => store.getArticle(id).versions ?? [],
     listArticleTypes: async () => store.articleTypes,
+    listArticleTemplates: async (typeId) => store.listArticleTemplates(typeId),
+    getArticleTemplate: async (id) => store.getArticleTemplate(id),
+    listMyWork: async (_lang, stage) => store.listMyWork(stage),
+    getMyWorkSummary: async () => store.getMyWorkSummary(),
+    listSuggestionsToReview: async () => store.listSuggestionsToReview(),
+    listQuickAccessLists: async () => store.listQuickAccessLists(),
+    listQuickAccessArticles: async (id) => store.listQuickAccessArticles(id),
     getAttachments: async (id) => store.getArticle(id).attachments ?? [],
     getNotes: async (id) => store.getArticle(id).notes ?? '',
     searchArticles: async (query) => store.searchArticles(query),
@@ -134,7 +160,7 @@ export function createLiveClient(auth: RequestAuth): ApiClient {
       foldersApi.loadMoreFolderChildren(auth, folder),
     createFolder: (input) => foldersApi.createFolder(auth, input),
     editFolder: (input) => foldersApi.editFolder(auth, input),
-    deleteFolder: (id) => foldersApi.deleteFolder(auth, id),
+    deleteFolders: (ids, options) => foldersApi.deleteFolders(auth, ids, options),
     moveFolder: async (folderId, dest) => {
       await foldersApi.moveFolder(auth, folderId, dest)
     },
@@ -163,6 +189,17 @@ export function createLiveClient(auth: RequestAuth): ApiClient {
       articlesApi.publishArticle(auth, id, lastModifiedDate, language),
     getVersions: (id, language) => articlesApi.getArticleVersions(auth, id, language),
     listArticleTypes: () => articlesApi.listArticleTypes(auth),
+    listArticleTemplates: (typeId, language) =>
+      articlesApi.listArticleTemplates(auth, typeId, language),
+    getArticleTemplate: (id, language) =>
+      articlesApi.getArticleTemplate(auth, id, language),
+    listMyWork: (language, stage) => workspaceApi.listMyWork(auth, language, stage),
+    getMyWorkSummary: (language) => workspaceApi.getMyWorkSummary(auth, language),
+    listSuggestionsToReview: (language) =>
+      workspaceApi.listSuggestionsToReview(auth, language),
+    listQuickAccessLists: (language) => workspaceApi.listQuickAccessLists(auth, language),
+    listQuickAccessArticles: (id, language) =>
+      workspaceApi.listQuickAccessArticles(auth, id, language),
     getAttachments: (id, language) =>
       articlesApi.getArticleAttachments(auth, id, language),
     getNotes: (id, language) => articlesApi.getArticleNotes(auth, id, language),

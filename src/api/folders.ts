@@ -1,4 +1,9 @@
-import type { CreateFolderInput, EditFolderInput, FolderNode } from '@/types'
+import type {
+  CreateFolderInput,
+  DeleteFoldersOptions,
+  EditFolderInput,
+  FolderNode,
+} from '@/types'
 import { apiRequest, proxyWs, wsPath, type RequestAuth } from './http'
 import {
   findFolderByName,
@@ -416,58 +421,62 @@ export async function editFolder(
   return mapFolder(list[0] ?? data)
 }
 
-export async function deleteFolder(
+/**
+ * DELETE /kb/folder/{ids} — native multi-id delete. `deleteUnreferencedArticles=yes`
+ * (as the eGain KB console sends) lets non-empty folders be removed. A folder whose
+ * topics are used in a portal fails with 400-10233; retry with deleteIfUsedInPortal.
+ */
+export async function deleteFolders(
   auth: RequestAuth,
-  folderId: string,
+  folderIds: string[],
+  options: DeleteFoldersOptions = {},
 ): Promise<void> {
-  await apiRequest(auth, wsPath(`kb/folder/${folderId}`), {
+  if (folderIds.length === 0) return
+  const ids = folderIds.map((id) => encodeURIComponent(id)).join(',')
+  const params = new URLSearchParams({ deleteUnreferencedArticles: 'yes' })
+  if (options.deleteIfUsedInPortal) params.set('deleteIfUsedInPortal', 'yes')
+  await apiRequest(auth, `${wsPath(`kb/folder/${ids}`)}?${params.toString()}`, {
     method: 'DELETE',
   })
+}
+
+/** Move/copy body: the destination is the folder's new *parent* ({"parent":{"id"}}). */
+function folderDestinationBody(destinationParentId: string) {
+  return JSON.stringify({ parent: { id: destinationParentId } })
+}
+
+function folderLangParam(language?: string): string {
+  return `$lang=${encodeURIComponent(language || 'en-us')}`
 }
 
 export async function moveFolder(
   auth: RequestAuth,
   folderId: string,
   destinationParentId: string,
-  merge = false,
-): Promise<FolderNode | void> {
-  const body = {
-    folder: {
-      id: destinationParentId,
-    },
-  }
-  const data = await apiRequest(
+  language?: string,
+): Promise<void> {
+  await apiRequest(
     auth,
-    `${wsPath(`kb/folder/move/${folderId}`)}?merge=${merge ? 1 : 0}&$attribute=all`,
+    `${wsPath(`kb/folder/move/${encodeURIComponent(folderId)}`)}?${folderLangParam(language ?? auth.language)}`,
     {
       method: 'POST',
-      body: JSON.stringify(body),
+      body: folderDestinationBody(destinationParentId),
     },
   )
-  if (!data) return
-  const list = unwrapList(data, ['folder'])
-  return mapFolder(list[0] ?? data)
 }
 
 export async function copyFolder(
   auth: RequestAuth,
   folderId: string,
   destinationParentId: string,
-): Promise<FolderNode | void> {
-  const body = {
-    folder: {
-      id: destinationParentId,
-    },
-  }
-  const data = await apiRequest(
+  language?: string,
+): Promise<void> {
+  await apiRequest(
     auth,
-    `${wsPath(`kb/folder/copy/${folderId}`)}?$attribute=all`,
+    `${wsPath(`kb/folder/copy/${encodeURIComponent(folderId)}`)}?${folderLangParam(language ?? auth.language)}`,
     {
       method: 'POST',
-      body: JSON.stringify(body),
+      body: folderDestinationBody(destinationParentId),
     },
   )
-  if (!data) return
-  const list = unwrapList(data, ['folder'])
-  return mapFolder(list[0] ?? data)
 }

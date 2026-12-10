@@ -3,6 +3,8 @@ export type ArticleStatus = 'draft' | 'live' | 'pending' | 'retired' | 'unknown'
 export type AuthMode = 'session' | 'demo'
 
 export interface UserLanguage {
+  /** Numeric KB language id (required by Create Article). */
+  id?: string
   code: string
   label: string
   isDefault?: boolean
@@ -78,6 +80,12 @@ export interface ArticleSummary {
   /** Internal version id (versions.version.id) — required for concurrency targeting. */
   versionId?: string
   includeInGenAI?: boolean
+  /** Workflow review stage (My Work / suggestions). */
+  reviewStage?: string
+  /** Workflow name (My Work / suggestions). */
+  workflow?: string
+  /** Folder path when the list API returns it. */
+  folderPath?: string
 }
 
 export interface ArticleDetail extends ArticleSummary {
@@ -128,6 +136,33 @@ export interface ArticleType {
   name: string
 }
 
+export interface ArticleTemplate {
+  id: string
+  name: string
+  isSystemCreated?: boolean
+  /** Only present when fetched individually. */
+  content?: string
+}
+
+export interface MyWorkStageCount {
+  name: string
+  count: number
+}
+
+export interface QuickAccessList {
+  id: string
+  name: string
+  description?: string
+  isSystemCreated?: boolean
+}
+
+export type MyWorkQueue = 'articles' | 'suggestions'
+
+export interface DeleteFoldersOptions {
+  /** Retry flag after a 400-10233 (folder content used in a portal). */
+  deleteIfUsedInPortal?: boolean
+}
+
 export interface CreateFolderInput {
   name: string
   /** When omitted, the folder is created under the department Shared folder. */
@@ -150,6 +185,8 @@ export interface CreateArticleInput {
   keywords?: string
   summary?: string
   articleType?: string
+  /** Article template whose content seeds the new article. */
+  templateId?: string
   language?: string
 }
 

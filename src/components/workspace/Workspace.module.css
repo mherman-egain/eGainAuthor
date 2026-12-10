@@ -1,0 +1,56 @@
+.navItem {
+  justify-content: space-between;
+}
+
+.navLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badge {
+  flex: 0 0 auto;
+  min-width: 1.4rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--eg-surface-3);
+  color: var(--eg-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.section {
+  margin: 0.6rem 0.45rem 0.2rem;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--eg-muted);
+}
+
+.empty {
+  margin: 0.5rem 0.45rem;
+  font-size: 0.78rem;
+  color: var(--eg-muted);
+}
+
+/* My Work: the badge shows the workflow stage, so keep stage names readable. */
+.stagePill {
+  background: var(--eg-info-bg);
+  color: var(--eg-info);
+  text-transform: none;
+  letter-spacing: 0;
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lock {
+  display: inline-flex;
+  align-items: center;
+  color: var(--eg-warning);
+}

@@ -1,6 +1,7 @@
 import type {
   ArticleDetail,
   ArticleSummary,
+  ArticleTemplate,
   ArticleType,
   ArticleVersion,
   AttachmentRef,
@@ -20,6 +21,7 @@ import {
   extractWorkingVersionId,
   mapArticleDetail,
   mapArticleSummary,
+  mapArticleTemplate,
   mapArticleType,
   unwrapList,
 } from './mappers'
@@ -213,22 +215,111 @@ export async function getArticle(
   return mapDetailAndRemember(list[0] ?? data)
 }
 
+/** Code → numeric KB language id, cached per department (or 'global'). */
+const kbLanguageIdCache = new Map<string, Map<string, string>>()
+
+function languageIdMap(raws: unknown[]): Map<string, string> {
+  const map = new Map<string, string>()
+  for (const raw of raws) {
+    const r = (raw ?? {}) as Record<string, unknown>
+    const id = r.id
+    const code = typeof r.code === 'string' ? r.code : undefined
+    if (code && (typeof id === 'number' || (typeof id === 'string' && id))) {
+      map.set(code.toLowerCase(), String(id))
+    }
+  }
+  return map
+}
+
+/**
+ * Create Article requires a numeric `language.id` (code is rejected). Sources, in order:
+ * 1. the id from the user profile (`knownId`);
+ * 2. GET /administration/helper/language/kblanguage?department={name} — the route requires
+ *    exactly one of `department` (department NAME) or `space=global`;
+ * 3. `language.id` on an existing article in the target folder.
+ */
+export async function resolveKbLanguageId(
+  auth: RequestAuth,
+  code: string,
+  options: { knownId?: string; departmentName?: string; folderId?: string } = {},
+): Promise<string> {
+  if (options.knownId) return options.knownId
+  const key = code.toLowerCase()
+
+  const scope = options.departmentName
+    ? `department=${encodeURIComponent(options.departmentName)}`
+    : 'space=global'
+  let map = kbLanguageIdCache.get(scope)
+  if (!map) {
+    try {
+      const data = await apiRequest(
+        auth,
+        `${wsPath('administration/helper/language/kblanguage')}?${scope}`,
+      )
+      map = languageIdMap(unwrapList(data, ['kbLanguage', 'language', 'languages']))
+      if (map.size > 0) kbLanguageIdCache.set(scope, map)
+    } catch {
+      // Permission or parameter problems: fall through to the folder lookup.
+      map = new Map()
+    }
+  }
+  const fromHelper = map.get(key)
+  if (fromHelper) return fromHelper
+
+  if (options.folderId) {
+    try {
+      const data = await apiRequest(
+        auth,
+        `${wsPath('kb/article')}?folder=${encodeURIComponent(options.folderId)}&$pagesize=5&${langParam(code)}`,
+      )
+      const langs = unwrapList(data, ['article', 'articles']).map(
+        (a) => ((a ?? {}) as Record<string, unknown>).language,
+      )
+      const fromArticles = languageIdMap(langs).get(key)
+      if (fromArticles) return fromArticles
+    } catch {
+      // ignore; reported below
+    }
+  }
+
+  throw new Error(
+    `Cannot create article: could not find the KB language id for "${code}". Sign out and sign in again so your profile languages reload.`,
+  )
+}
+
 export async function createArticle(
   auth: RequestAuth,
-  input: CreateArticleInput,
+  input: CreateArticleInput & { languageId?: string; departmentName?: string },
 ): Promise<ArticleDetail> {
   const language = input.language || 'en-us'
+  const languageId = await resolveKbLanguageId(auth, language, {
+    knownId: input.languageId,
+    departmentName: input.departmentName,
+    folderId: input.folderId,
+  })
+
+  let content = input.content
+  if (input.templateId) {
+    const template = await getArticleTemplate(auth, input.templateId, language)
+    if (template.content) content = template.content
+  }
+
+  // POST /kb/article: folder.id + numeric language.id at the root; every
+  // version field (name, content, articleType) under versions.version[0].
+  // Omitting articleType makes the server default to "General".
+  const version: Record<string, unknown> = {
+    name: input.name,
+    articleType: { name: input.articleType || 'General' },
+  }
+  if (content !== undefined) version.content = content
+  if (input.description) version.description = input.description
+  if (input.keywords) version.keywords = input.keywords
+  if (input.summary) version.summary = input.summary
+
   const body = {
-    article: {
-      name: input.name,
-      description: input.description,
-      keywords: input.keywords,
-      summary: input.summary,
-      articleType: input.articleType ? { name: input.articleType } : { name: 'General' },
-      folder: { id: input.folderId },
-      content: input.content ? { text: input.content } : undefined,
-      language: { code: language },
-    },
+    folder: { id: input.folderId },
+    language: { id: Number(languageId) },
+    versions: { version: [version] },
   }
   const data = await apiRequest(
     auth,
@@ -239,11 +330,42 @@ export async function createArticle(
     },
   )
   const list = unwrapList(data, ['article'])
-  const detail = mapDetailAndRemember(list[0] ?? data, input.folderId)
-  if (!detail.lastModifiedDate) {
-    return getArticle(auth, detail.id, language)
+  const created = list[0] ?? data
+  const detail = created ? mapDetailAndRemember(created, input.folderId) : undefined
+  if (!detail?.id) {
+    throw new Error('Article was created but the response had no article id.')
   }
-  return detail
+  // The create response carries only summary attributes — GET the full article.
+  return getArticle(auth, detail.id, language)
+}
+
+/** GET /kb/articleTemplate?articleType={id}&$lang= (both required). */
+export async function listArticleTemplates(
+  auth: RequestAuth,
+  articleTypeId: string,
+  language = 'en-us',
+): Promise<ArticleTemplate[]> {
+  const data = await apiRequest(
+    auth,
+    `${wsPath('kb/articleTemplate')}?articleType=${encodeURIComponent(articleTypeId)}&${langParam(language)}`,
+  )
+  if (!data) return []
+  return unwrapList(data, ['articleTemplate', 'articleTemplates', 'template'])
+    .map(mapArticleTemplate)
+    .filter((t) => t.id)
+}
+
+export async function getArticleTemplate(
+  auth: RequestAuth,
+  templateId: string,
+  language = 'en-us',
+): Promise<ArticleTemplate> {
+  const data = await apiRequest(
+    auth,
+    `${wsPath(`kb/articleTemplate/${encodeURIComponent(templateId)}`)}?$attribute=all&${langParam(language)}`,
+  )
+  const list = unwrapList(data, ['articleTemplate', 'articleTemplates', 'template'])
+  return mapArticleTemplate(list[0] ?? data)
 }
 
 export async function editArticle(

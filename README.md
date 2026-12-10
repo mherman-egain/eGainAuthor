@@ -73,7 +73,15 @@ After sign-in the user lands in a three-pane **Authoring Console**:
 | **Editor** | TinyMCE HTML body + title; checkout / save / check-in / publish; autosave when enabled |
 | **Properties** (optional) | Docked or modal side panel: type, GenAI, notes, topics, attachments, versions |
 
-Header provides global article search, Create, KB language, and user/logout.
+Header provides a **section menu** (upper-left button: **Articles**, **My Work**, **Quick Access Lists**), global article search, Create, KB language, and user/logout.
+
+| Section | Left pane | Middle pane |
+|---------|-----------|-------------|
+| **Articles** | Folder tree | Articles in the open folder |
+| **My Work** | Queues: Articles (with review-stage counts) and Suggestions waiting in workflow stages where the user is a contributor | Items in the chosen queue / stage |
+| **Quick Access Lists** | The department's Quick Access Lists | Articles in the selected list |
+
+Every section opens articles in the same editor + properties panes.
 
 Selection is **URL-driven**: opening a folder or article always navigates to a deep-link path so reloads and shared links restore the same view (after login if needed).
 
@@ -196,6 +204,12 @@ Routes are declared in `src/App.tsx`. Path builders live in `src/utils/deepLinks
 | `/` | Console; if authenticated with folders, redirects to first folder |
 | `/folder/:folderId` | Open folder (article list) |
 | `/folder/:folderId/article/:articleId` | Open article in editor |
+| `/mywork` | Redirects to `/mywork/articles` |
+| `/mywork/:queue` | My Work queue (`articles` or `suggestions`) |
+| `/mywork/:queue/article/:articleId` | My Work item open in editor |
+| `/lists` | Quick Access Lists (none selected) |
+| `/lists/:listId` | Articles in a Quick Access List |
+| `/lists/:listId/article/:articleId` | List article open in editor |
 | `*` | Redirect to `/` |
 
 Helpers:
@@ -203,6 +217,9 @@ Helpers:
 ```ts
 folderPath(folderId)  // → /folder/{encodeURIComponent(id)}
 articlePath(folderId, articleId)  // → /folder/.../article/...
+myWorkPath(queue, articleId?)  // → /mywork/{queue}[/article/...]
+quickListPath(listId?, articleId?)  // → /lists[/{listId}[/article/...]]
+sectionForPath(pathname)  // → 'articles' | 'mywork' | 'lists'
 decodeIdParam(param)  // decodeURIComponent-safe
 ```
 
@@ -293,6 +310,8 @@ Manual logout sets `beginSuppressReturnPath()` so `ConsolePage`’s auth guard c
 - Open folder = navigate to `folderPath(id)`.
 - Multi-select (⌘/Ctrl click), Shift+range, context menu: Cut, Copy, Paste, Rename, Delete, Create.
 - Drop target for article drag-and-move (`ARTICLE_DND_MIME`).
+- Folders are draggable (`FOLDER_DND_MIME`; drags the multi-selection when the row is part of it). Drop onto another folder, or onto the "top level" zone shown during a drag, to move. Self/descendant/current-parent targets are refused. After a move the tree reloads and re-opens previously expanded folders (`refreshFolderTree`).
+- Delete sends one multi-id call; if eGain answers `400-10233` (topics used in a portal) the user is asked to confirm a forced delete.
 - Filter box filters visible names client-side.
 
 ### Articles — `src/components/articles/ArticleList.tsx`
@@ -327,15 +346,31 @@ In-memory clipboard on `consoleStore` (`KbClipboard`: articles|folders × copy|c
 - Editable when checked out by you: article type, Include in GenAI, notes.
 - Read-only: topics, attachments, custom attributes; version history in a modal.
 
-### Layout — `src/pages/ConsolePage.tsx`
+### My Work — `src/pages/MyWorkPage.tsx`
 
+- Loads `GET kb/article/mywork` (+ `/mywork/summary` for stage counts) and `GET kb/article/suggestion` — items in workflow stages where the user is a contributor.
+- Stage filter is view state in `workspaceStore`; queue and open item are in the URL.
+
+### Quick Access Lists — `src/pages/QuickAccessPage.tsx`
+
+- `GET kb/articlelists` (hides system lists 1007 All Suggestions and 1071 My Work, as the eGain console does), then `GET kb/articlelist/{id}/articles`.
+
+### New article — `src/components/articles/NewArticleDialog.tsx`
+
+- Title, folder, **Article type** and **Template** (`GET kb/articleTemplate?articleType={id}&$lang=`). The template's content seeds the article.
+- Defaults to the user's saved default (`uiPrefs.defaultArticleType` / `defaultTemplateByType`, set with "Remember as my default"); otherwise **General** with **no template**.
+
+### Layout — `src/components/layout/WorkspaceLayout.tsx`
+
+- Shared by all three sections (pages pass the left and middle panes). Loads folders + article types once per session (`bootWorkspace`).
 - Resizable folder width (180–480, default 280) and article width (200–520, default 300) via `useResizablePanel` → `uiPrefs`.
 - Mobile tabs: Folders / Articles / Editor (and properties flow) at max-width 1100px.
 
 ### Header — `src/components/layout/Header.tsx`
 
 - Debounced global search (~280ms) → results navigate with `articlePath(folderId, id)`.
-- Create article modal owned by ConsolePage.
+- Section menu button (upper left) switches Articles / My Work / Quick Access Lists; Articles returns to the last open folder.
+- Create opens `NewArticleDialog` (owned by `WorkspaceLayout`).
 - Language select drives `Accept-Language` and reloads.
 - User menu → logout.
 
@@ -365,12 +400,19 @@ Documented `/ws/v12/...` paths are rewritten to **v20** in `normalizeWsVersion` 
 - Resolve Shared via shallow `GET kb/folder?department={id}` (Personal ignored).
 - List children: `GET kb/folder?parent={id}&$level=1&$pagesize=75&$pagenum=n`.
 - `loadMoreFolderChildren` continues paging when `hasMoreChildren`.
-- Create under Shared (or selected parent); rename/edit/delete/move/copy as exposed by REST.
+- Create under Shared (or selected parent); rename/edit.
+- Move/copy: `POST kb/folder/move|copy/{id}?$lang=` with body `{"parent":{"id":dest}}` (the destination is the new parent).
+- Delete: `DELETE kb/folder/{id1,id2}?deleteUnreferencedArticles=yes`; retry with `&deleteIfUsedInPortal=yes` after a confirmed `400-10233`.
 
 ### Articles — `src/api/articles.ts`
 
 - List by folder, get detail (`$attribute` as needed), create/edit/delete, move, copy, checkout/check-in/publish, search, versions.
 - Prefer native multi-id APIs for move/delete; Composite for multi-copy.
+- Create: `POST kb/article` with `folder.id`, **numeric** `language.id` (from the user profile, else `GET administration/helper/language/kblanguage`), and `versions.version[0]` = `{name, content, articleType:{name}}`. Then GET the article for full detail.
+
+### My Work / Quick Access — `src/api/workspace.ts`
+
+- `kb/article/mywork`, `kb/article/mywork/summary`, `kb/article/suggestion`, `kb/articlelists`, `kb/articlelist/{id}/articles`; pages of 75; 204 = empty.
 
 ### Composite — `src/api/composite.ts`
 
@@ -391,6 +433,7 @@ Normalize polymorphic eGain JSON (nested wrappers, pagination hints, checkout us
 |-------|------|----------------|
 | `useSessionStore` | `sessionStore.ts` | serverUrl, sessionId, user, departmentId, demoMode, `ApiClient`, hydrate/login/logout/clearLocalAuth |
 | `useConsoleStore` | `consoleStore.ts` | folders, articles, selections, clipboard, drafts/dirty, autosave, properties dock, search, language, mobile panel |
+| `useWorkspaceStore` | `workspaceStore.ts` | My Work rows/stages/suggestions, Quick Access Lists and list articles |
 | `useToastStore` | `toastStore.ts` | ephemeral toasts |
 
 `resetConsole()` clears KB UI state on logout / session clear.
@@ -404,7 +447,7 @@ Prefix: `egain-author:`
 | `session` | SessionState (sessionId, user, demoMode, …) |
 | `serverUrl` | Last tenant URL |
 | `recentServers` | Recent URLs for login datalist |
-| `uiPrefs` | `autoSave`, `propertiesAnchored`, `folderWidth`, `articleWidth` |
+| `uiPrefs` | `autoSave`, `propertiesAnchored`, `folderWidth`, `articleWidth`, `defaultArticleType`, `defaultTemplateByType` |
 
 ---
 

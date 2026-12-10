@@ -170,3 +170,48 @@
     transform: none;
   }
 }
+
+.appMenu {
+  position: relative;
+  flex-shrink: 0;
+  margin-right: -0.4rem;
+}
+
+.appMenuList {
+  left: 0;
+  right: auto;
+  min-width: 280px;
+}
+
+.appMenuList button {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.menuItemActive {
+  background: var(--eg-brand-softer) !important;
+}
+
+.menuCheck {
+  width: 1rem;
+  flex: 0 0 auto;
+  color: var(--eg-brand);
+  font-weight: 700;
+}
+
+.menuLabel {
+  display: block;
+  font-size: 0.875rem;
+}
+
+.menuHint {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--eg-muted);
+}
+
+.sectionName {
+  font-weight: 600;
+  color: var(--eg-muted);
+}

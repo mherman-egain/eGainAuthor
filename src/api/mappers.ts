@@ -2,6 +2,7 @@ import type {
   ArticleDetail,
   ArticleStatus,
   ArticleSummary,
+  ArticleTemplate,
   ArticleType,
   ArticleVersion,
   AttachmentRef,
@@ -376,6 +377,25 @@ export function mapArticleSummary(raw: unknown, folderIdFallback?: string): Arti
       o.includeInGenAI === 'yes' ||
       o.includeInGenAi === true ||
       asRecord(o.genAI).include === true,
+    reviewStage: pickString(
+      // v20 list/GET shape: versions.version[].articleReviewDetails.currentReviewStage
+      asRecord(asRecord(version.articleReviewDetails).currentReviewStage).name,
+      asRecord(asRecord(o.articleReviewDetails).currentReviewStage).name,
+      asRecord(version.currentReviewStage).name,
+      asRecord(o.currentReviewStage).name,
+      asRecord(version.reviewStage).name,
+      asRecord(o.reviewStage).name,
+      o.reviewStageName,
+    ),
+    workflow: pickString(
+      asRecord(asRecord(version.articleReviewDetails).currentWorkflow).name,
+      asRecord(asRecord(o.articleReviewDetails).currentWorkflow).name,
+      asRecord(version.currentWorkflow).name,
+      asRecord(o.currentWorkflow).name,
+      asRecord(o.workflow).name,
+      o.workflowName,
+    ),
+    folderPath: pickString(folder.path, o.folderPath),
   }
 }
 
@@ -455,6 +475,21 @@ export function mapArticleDetail(raw: unknown, folderIdFallback?: string): Artic
         value: pickString(x.value, x.attribValue) ?? '',
       }
     }),
+  }
+}
+
+export function mapArticleTemplate(raw: unknown): ArticleTemplate {
+  const o = asRecord(raw)
+  const content = o.content
+  return {
+    id: pickString(o.id) ?? '',
+    name: pickString(o.name) ?? 'Untitled template',
+    isSystemCreated:
+      o.isSystemCreated === true || String(o.isSystemCreated).toLowerCase() === 'yes',
+    content:
+      typeof content === 'string'
+        ? content
+        : pickString(asRecord(content).text, asRecord(content).value),
   }
 }
 
@@ -539,7 +574,7 @@ export function departmentFromUserRaw(raw: unknown): {
 }
 
 export function languagesFromUserRaw(raw: unknown): {
-  languages: { code: string; label: string; isDefault?: boolean }[]
+  languages: { id?: string; code: string; label: string; isDefault?: boolean }[]
   defaultLanguage?: string
 } {
   const o = asRecord(raw)
@@ -550,12 +585,13 @@ export function languagesFromUserRaw(raw: unknown): {
       ? [block.language]
       : unwrapList(block, ['language', 'languages'])
 
-  const languages: { code: string; label: string; isDefault?: boolean }[] = []
+  const languages: { id?: string; code: string; label: string; isDefault?: boolean }[] = []
   for (const item of list) {
     const r = asRecord(item)
     const code = pickString(r.code, r.languageCode)
     if (!code) continue
     languages.push({
+      id: pickString(r.id, r.languageId),
       code,
       label: pickString(r.label, r.name) ?? code,
       isDefault:

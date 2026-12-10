@@ -53,6 +53,12 @@ type ConsoleStore = {
   clipboard: KbClipboard | null
   /** Article ids currently being dragged (for folder drop-target affordance). */
   draggingArticleIds: string[]
+  /** Folder ids currently being dragged (folder move via DnD). */
+  draggingFolderIds: string[]
+  /** Folders + article types have been loaded for this session. */
+  workspaceBooted: boolean
+  /** Initial folders + article types load has finished. */
+  workspaceReady: boolean
   articleDetail: ArticleDetail | null
   articleLoading: boolean
   /** Set when the selected article failed to load, so the editor can show a retry state instead of loading forever. */
@@ -79,6 +85,13 @@ type ConsoleStore = {
   mobilePanel: 'folders' | 'articles' | 'editor'
 
   loadFolders: () => Promise<void>
+  /**
+   * Reload the tree after a structural change (move/copy/delete) and re-open the
+   * folders that were expanded, plus `alsoExpand` (e.g. a drop target).
+   */
+  refreshFolderTree: (alsoExpand?: string[]) => Promise<void>
+  /** Load folders + article types once per session (shared by every section). */
+  bootWorkspace: () => Promise<void>
   /** Open a folder and replace folder multi-selection. */
   selectFolder: (id: string | null) => Promise<void>
   toggleFolderSelected: (id: string) => void
@@ -105,6 +118,7 @@ type ConsoleStore = {
   cutFoldersToClipboard: (ids?: string[]) => void
   clearClipboard: () => void
   setDraggingArticleIds: (ids: string[]) => void
+  setDraggingFolderIds: (ids: string[]) => void
   setDraftTitle: (title: string) => void
   setDraftContent: (html: string) => void
   /**
@@ -148,6 +162,9 @@ export const useConsoleStore = create<ConsoleStore>((set, get) => ({
   articleSelectionAnchorId: null,
   clipboard: null,
   draggingArticleIds: [],
+  draggingFolderIds: [],
+  workspaceBooted: false,
+  workspaceReady: false,
   articleDetail: null,
   articleLoading: false,
   articleLoadError: null,
@@ -179,6 +196,29 @@ export const useConsoleStore = create<ConsoleStore>((set, get) => ({
       toastError(err, 'Failed to load folders')
     } finally {
       set({ foldersLoading: false })
+    }
+  },
+
+  refreshFolderTree: async (alsoExpand = []) => {
+    const order = [...get().expandedFolderIds, ...alsoExpand]
+    await get().loadFolders()
+    const expanded = new Set<string>()
+    // Expansion order is parents-before-children, so each pass can find the next level.
+    for (const id of order) {
+      if (expanded.has(id) || !findFolderInTree(get().folders, id)) continue
+      expanded.add(id)
+      set({ expandedFolderIds: new Set(expanded) })
+      await get().ensureFolderChildren(id)
+    }
+  },
+
+  bootWorkspace: async () => {
+    if (get().workspaceBooted) return
+    set({ workspaceBooted: true })
+    try {
+      await Promise.all([get().loadFolders(), get().loadArticleTypes()])
+    } finally {
+      set({ workspaceReady: true })
     }
   },
 
@@ -430,6 +470,7 @@ export const useConsoleStore = create<ConsoleStore>((set, get) => ({
   clearClipboard: () => set({ clipboard: null }),
 
   setDraggingArticleIds: (ids) => set({ draggingArticleIds: ids }),
+  setDraggingFolderIds: (ids) => set({ draggingFolderIds: ids }),
 
   setDraftTitle: (title) =>
     set((s) => ({
@@ -583,6 +624,9 @@ export const useConsoleStore = create<ConsoleStore>((set, get) => ({
       articleSelectionAnchorId: null,
       clipboard: null,
       draggingArticleIds: [],
+      draggingFolderIds: [],
+      workspaceBooted: false,
+      workspaceReady: false,
       articleDetail: null,
       articleLoadError: null,
       draftTitle: '',

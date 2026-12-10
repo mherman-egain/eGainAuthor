@@ -2,6 +2,8 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { LoginPage } from '@/pages/LoginPage'
 import { ConsolePage } from '@/pages/ConsolePage'
+import { MyWorkPage } from '@/pages/MyWorkPage'
+import { QuickAccessPage } from '@/pages/QuickAccessPage'
 import { ToastStack } from '@/components/common/Toast'
 import { setSessionExpiredHandler } from '@/api/http'
 import { useSessionStore } from '@/store/sessionStore'
@@ -71,8 +73,14 @@ export default function App() {
         <Route path="/folder/:folderId" element={<ConsolePage />} />
         <Route
           path="/folder/:folderId/article/:articleId"
-          element={<ConsolePage />}
+ element={<ConsolePage />}
         />
+        <Route path="/mywork" element={<MyWorkPage />} />
+        <Route path="/mywork/:queue" element={<MyWorkPage />} />
+        <Route path="/mywork/:queue/article/:articleId" element={<MyWorkPage />} />
+        <Route path="/lists" element={<QuickAccessPage />} />
+        <Route path="/lists/:listId" element={<QuickAccessPage />} />
+        <Route path="/lists/:listId/article/:articleId" element={<QuickAccessPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <ToastStack />

@@ -15,9 +15,17 @@ import { ConfirmDialog, Modal } from '@/components/common/Modal'
 import { useConsoleStore } from '@/store/consoleStore'
 import { useSessionStore } from '@/store/sessionStore'
 import { useToastStore } from '@/store/toastStore'
-import { ARTICLE_DND_MIME, readArticleDragIds } from '@/utils/articleDnD'
+import {
+  isArticleDrag,
+  isFolderDrag,
+  readArticleDragIds,
+  readFolderDragIds,
+  setFolderDragData,
+} from '@/utils/articleDnD'
+import { ApiError } from '@/types'
 import { folderPath } from '@/utils/deepLinks'
 import {
+  findFolderInList,
   isInvalidFolderMoveDestination,
   pruneNestedFolderIds,
 } from '@/utils/folderSelection'
@@ -40,17 +48,56 @@ function filterTree(nodes: FolderNode[], q: string): FolderNode[] {
   return walk(nodes)
 }
 
+/**
+ * Whether the current drag may drop on `targetId`. Folder drags are validated
+ * from store state (dataTransfer contents are unreadable during dragover).
+ */
+function canDropOn(dt: DataTransfer, targetId: string): boolean {
+  const state = useConsoleStore.getState()
+  if (isFolderDrag(dt)) {
+    const moving = state.draggingFolderIds
+    if (!moving.length) return false
+    if (isInvalidFolderMoveDestination(state.folders, moving, targetId)) return false
+    // Dropping onto the current parent is a no-op.
+    return !moving.every(
+      (id) => findFolderInList(state.folders, id)?.parentId === targetId,
+    )
+  }
+  return (
+    isArticleDrag(dt) ||
+    // Some environments strip custom MIME types; fall back while an article drag is active.
+    (dt.types.includes('text/plain') && state.draggingArticleIds.length > 0)
+  )
+}
+
+type DropHandlers = {
+  onArticlesDropped: (articleIds: string[], folderId: string) => void
+  onFoldersDropped: (folderIds: string[], folderId: string) => void
+}
+
+function handleDrop(e: React.DragEvent, targetId: string, handlers: DropHandlers) {
+  e.preventDefault()
+  e.stopPropagation()
+  const folderIds = readFolderDragIds(e.dataTransfer)
+  if (folderIds.length) {
+    handlers.onFoldersDropped(folderIds, targetId)
+    return
+  }
+  const articleIds = readArticleDragIds(e.dataTransfer)
+  if (articleIds.length) handlers.onArticlesDropped(articleIds, targetId)
+}
+
 function FolderRow({
   node,
   depth,
   onArticlesDropped,
+  onFoldersDropped,
   onFolderContextMenu,
 }: {
   node: FolderNode
   depth: number
-  onArticlesDropped: (articleIds: string[], folderId: string) => void
   onFolderContextMenu: (e: React.MouseEvent, folderId: string) => void
-}) {
+} & DropHandlers) {
   const {
     selectedFolderId,
     selectedFolderIds,
@@ -59,9 +106,12 @@ function FolderRow({
     toggleFolderSelected,
     selectFolderRange,
     clipboard,
+    draggingFolderIds,
+    setDraggingFolderIds,
   } = useConsoleStore()
   const navigate = useNavigate()
   const [dropActive, setDropActive] = useState(false)
+  const isDragging = draggingFolderIds.includes(node.id)
   const hasChildren =
     (node.childCount != null && node.childCount > 0) ||
     Boolean(node.children?.length) ||
@@ -85,6 +135,7 @@ function FolderRow({
           isSelected && styles.nodeSelected,
           isOpen && styles.nodeOpen,
           isCut && styles.nodeCut,
+          isDragging && styles.nodeCut,
         )}
         style={{ paddingLeft: `${0.4 + depth * 0.85}rem` }}
         aria-selected={isSelected}
@@ -115,23 +166,33 @@ function FolderRow({
             toggleFolderExpanded(node.id)
           }
         }}
+        draggable
+        onDragStart={(e) => {
+          e.stopPropagation()
+          const state = useConsoleStore.getState()
+          // Drag the multi-selection when this row is part of it, else just this folder.
+          const ids =
+            state.selectedFolderIds.has(node.id) && state.selectedFolderIds.size > 1
+              ? pruneNestedFolderIds([...state.selectedFolderIds], state.folders)
+              : [node.id]
+          setFolderDragData(e.dataTransfer, ids)
+          setDraggingFolderIds(ids)
+        }}
+        onDragEnd={() => setDraggingFolderIds([])}
         onDragEnter={(e) => {
-          if (
-            e.dataTransfer.types.includes(ARTICLE_DND_MIME) ||
-            e.dataTransfer.types.includes('text/plain')
-          ) {
+          if (canDropOn(e.dataTransfer, node.id)) {
             e.preventDefault()
             setDropActive(true)
           }
         }}
         onDragOver={(e) => {
-          if (
-            e.dataTransfer.types.includes(ARTICLE_DND_MIME) ||
-            e.dataTransfer.types.includes('text/plain')
-          ) {
+          if (canDropOn(e.dataTransfer, node.id)) {
             e.preventDefault()
             e.dataTransfer.dropEffect = 'move'
             setDropActive(true)
+          } else {
+            e.dataTransfer.dropEffect = 'none'
+            setDropActive(false)
           }
         }}
         onDragLeave={(e) => {
@@ -139,11 +200,9 @@ function FolderRow({
           setDropActive(false)
         }}
         onDrop={(e) => {
-          e.preventDefault()
-          e.stopPropagation()
           setDropActive(false)
-          const ids = readArticleDragIds(e.dataTransfer)
-          if (ids.length) onArticlesDropped(ids, node.id)
+          if (!canDropOn(e.dataTransfer, node.id)) return
+          handleDrop(e, node.id, { onArticlesDropped, onFoldersDropped })
         }}
       >
         <span
@@ -175,6 +234,7 @@ function FolderRow({
               node={child}
               depth={depth + 1}
               onArticlesDropped={onArticlesDropped}
+              onFoldersDropped={onFoldersDropped}
               onFolderContextMenu={onFolderContextMenu}
             />
           ))
@@ -201,9 +261,12 @@ export function FolderTree() {
     selectedFolderIds,
     getSelectedFolderIds,
     loadFolders,
+    refreshFolderTree,
     loadArticles,
     clearArticleSelection,
     draggingArticleIds,
+    draggingFolderIds,
+    setDraggingFolderIds,
     clipboard,
     copyFoldersToClipboard,
     cutFoldersToClipboard,
@@ -217,7 +280,11 @@ export function FolderTree() {
   const [createOpen, setCreateOpen] = useState(false)
   const [renameOpen, setRenameOpen] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
-  const [deleteOpen, setDeleteOpen] = useState(false)
+  /** Folder ids targeted by the open delete confirmation (null = closed). */
+  const [deleteIds, setDeleteIds] = useState<string[] | null>(null)
+  /** Folder ids awaiting a "used in a portal" force-delete confirmation (400-10233). */
+  const [portalDeleteIds, setPortalDeleteIds] = useState<string[] | null>(null)
+  const [rootDropActive, setRootDropActive] = useState(false)
   const [name, setName] = useState('')
   const [destId, setDestId] = useState('')
 
@@ -261,11 +328,15 @@ export function FolderTree() {
     }
   }
 
-  const run = async (fn: () => Promise<void>, success: string) => {
+  const run = async (
+    fn: () => Promise<void>,
+    success: string,
+    alsoExpand: string[] = [],
+  ) => {
     try {
       await fn()
       pushToast({ type: 'success', message: success })
-      await loadFolders()
+      await refreshFolderTree(alsoExpand)
     } catch (err) {
       pushToast({
         type: 'error',
@@ -298,8 +369,15 @@ export function FolderTree() {
     }
   }
 
-  const runBulkMove = async (destinationParentId: string) => {
-    const ids = pruneNestedFolderIds(getSelectedFolderIds(), folders)
+  /** Root of the visible tree (the department's Shared folder). */
+  const rootFolderId = folders[0]?.parentId ?? undefined
+
+  const moveFolders = async (
+    movingIds: string[],
+    destinationParentId: string,
+    after?: () => void,
+  ) => {
+    const ids = pruneNestedFolderIds(movingIds, folders)
     if (!ids.length || !destinationParentId) return
     if (isInvalidFolderMoveDestination(folders, ids, destinationParentId)) {
       pushToast({
@@ -308,12 +386,77 @@ export function FolderTree() {
       })
       return
     }
-    await run(async () => {
-      for (const id of ids) {
-        await getClient().moveFolder(id, destinationParentId)
+    await run(
+      async () => {
+        for (const id of ids) {
+          await getClient().moveFolder(id, destinationParentId)
+        }
+        after?.()
+      },
+      ids.length === 1 ? 'Folder moved' : `${ids.length} folders moved`,
+      destinationParentId === rootFolderId ? [] : [destinationParentId],
+    )
+  }
+
+  const onFoldersDropped = (folderIds: string[], destinationParentId: string) => {
+    setDraggingFolderIds([])
+    void moveFolders(folderIds, destinationParentId)
+  }
+
+  const deleteFolders = async (ids: string[], deleteIfUsedInPortal = false) => {
+    const openId = useConsoleStore.getState().selectedFolderId
+    const isRemoved = (folderId: string) =>
+      ids.some(
+        (id) =>
+          id === folderId ||
+          findFolderInList(findFolderInList(folders, id)?.children ?? [], folderId) != null,
+      )
+    const openRemoved = Boolean(openId && isRemoved(openId))
+    let fallbackId: string | undefined
+    if (openRemoved && openId) {
+      // Nearest surviving ancestor of the open folder, else the first surviving root.
+      let parentId = findFolderInList(folders, openId)?.parentId ?? null
+      while (parentId && parentId !== rootFolderId && isRemoved(parentId)) {
+        parentId = findFolderInList(folders, parentId)?.parentId ?? null
       }
-      setMoveOpen(false)
-    }, ids.length === 1 ? 'Folder moved' : `${ids.length} folders moved`)
+      fallbackId =
+        parentId && parentId !== rootFolderId
+          ? parentId
+          : folders.find((f) => !isRemoved(f.id))?.id
+    }
+    try {
+      await getClient().deleteFolders(ids, { deleteIfUsedInPortal })
+    } catch (err) {
+      // Topics in these folders are used in a portal — ask before forcing.
+      if (
+        !deleteIfUsedInPortal &&
+        err instanceof ApiError &&
+        String(err.body?.code ?? '') === '400-10233'
+      ) {
+        setPortalDeleteIds(ids)
+        return
+      }
+      pushToast({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Delete failed',
+      })
+      return
+    }
+    clearFolderSelection()
+    pushToast({
+      type: 'success',
+      message: ids.length === 1 ? 'Folder deleted' : `${ids.length} folders deleted`,
+    })
+    if (openRemoved) {
+      // Clear the stale selection so the URL sync re-opens a surviving folder.
+      await useConsoleStore.getState().selectFolder(null)
+      navigate(fallbackId ? folderPath(fallbackId) : '/', { replace: true })
+    }
+    await refreshFolderTree()
+  }
+
+  const runBulkMove = async (destinationParentId: string) => {
+    await moveFolders(getSelectedFolderIds(), destinationParentId, () => setMoveOpen(false))
   }
 
   const runBulkCopy = async (destinationParentId: string) => {
@@ -409,7 +552,7 @@ export function FolderTree() {
           id: 'delete',
           label: count > 1 ? `Delete ${count}…` : 'Delete…',
           danger: true,
-          onSelect: () => setDeleteOpen(true),
+          onSelect: () => setDeleteIds(pruneNestedFolderIds(ids, useConsoleStore.getState().folders)),
         },
       ]
       setMenu({ x: e.clientX, y: e.clientY, items })
@@ -495,7 +638,7 @@ export function FolderTree() {
           icon
           title="Delete"
           disabled={selectedCount === 0}
-          onClick={() => setDeleteOpen(true)}
+          onClick={() => setDeleteIds(pruneNestedFolderIds(getSelectedFolderIds(), folders))}
         >
           ⌫
         </Button>
@@ -516,11 +659,43 @@ export function FolderTree() {
             : `these ${draggingArticleIds.length} articles`}
         </p>
       ) : null}
+      {draggingFolderIds.length > 0 && rootFolderId ? (
+        <div
+          className={clsx(styles.dropHint, rootDropActive && styles.dropTarget)}
+          onDragEnter={(e) => {
+            if (canDropOn(e.dataTransfer, rootFolderId)) {
+              e.preventDefault()
+              setRootDropActive(true)
+            }
+          }}
+          onDragOver={(e) => {
+            if (canDropOn(e.dataTransfer, rootFolderId)) {
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'move'
+              setRootDropActive(true)
+            }
+          }}
+          onDragLeave={() => setRootDropActive(false)}
+          onDrop={(e) => {
+            setRootDropActive(false)
+            if (!canDropOn(e.dataTransfer, rootFolderId)) return
+            handleDrop(e, rootFolderId, {
+              onArticlesDropped: () => undefined,
+              onFoldersDropped,
+            })
+          }}
+        >
+          Drop here to move{' '}
+          {draggingFolderIds.length === 1 ? 'this folder' : `${draggingFolderIds.length} folders`}{' '}
+          to the top level, or onto another folder below
+        </div>
+      ) : null}
       <div
         className={clsx(
           styles.tree,
           'app-scroll',
-          draggingArticleIds.length > 0 && styles.treeDragging,
+          (draggingArticleIds.length > 0 || draggingFolderIds.length > 0) &&
+            styles.treeDragging,
         )}
         role="tree"
         aria-multiselectable
@@ -559,14 +734,16 @@ export function FolderTree() {
               onArticlesDropped={(ids, folderId) => {
                 void onArticlesDropped(ids, folderId)
               }}
+              onFoldersDropped={onFoldersDropped}
               onFolderContextMenu={onFolderContextMenu}
             />
           ))
         )}
       </div>
       <p className={styles.hint}>
-        Tip: check boxes or Ctrl/Cmd+click to multi-select folders. Right-click for
-        Cut / Copy / Paste. Shift+click selects a range.
+        Tip: check boxes or Ctrl/Cmd+click to multi-select folders. Drag folders onto
+        another folder to move them. Right-click for Cut / Copy / Paste. Shift+click
+        selects a range.
       </p>
 
       <ContextMenu menu={menu} onClose={() => setMenu(null)} />
@@ -699,27 +876,30 @@ export function FolderTree() {
       </Modal>
 
       <ConfirmDialog
-        open={deleteOpen}
-        title={selectedCount > 1 ? `Delete ${selectedCount} folders` : 'Delete folder'}
+        open={deleteIds != null}
+        title={(deleteIds?.length ?? 0) > 1 ? `Delete ${deleteIds!.length} folders` : 'Delete folder'}
         message={
-          selectedCount > 1
-            ? `Delete ${selectedCount} selected folders and their contents? This cannot be undone.`
-            : `Delete “${flat.find((f) => f.id === selectedIds[0])?.name ?? 'this folder'}” and its contents? This cannot be undone.`
+          (deleteIds?.length ?? 0) > 1
+            ? `Delete ${deleteIds!.length} selected folders, their subfolders and articles? This cannot be undone.`
+            : `Delete “${flat.find((f) => f.id === deleteIds?.[0])?.name ?? 'this folder'}”, its subfolders and articles? This cannot be undone.`
         }
         confirmLabel="Delete"
         danger
-        onClose={() => setDeleteOpen(false)}
+        onClose={() => setDeleteIds(null)}
         onConfirm={() => {
-          const ids = pruneNestedFolderIds(getSelectedFolderIds(), folders)
-          if (!ids.length) return
-          void run(async () => {
-            for (const id of ids) {
-              await getClient().deleteFolder(id)
-            }
-            if (ids.includes(selectedFolderId ?? '')) {
-              navigate('/')
-            }
-          }, ids.length === 1 ? 'Folder deleted' : `${ids.length} folders deleted`)
+          if (deleteIds?.length) void deleteFolders(deleteIds)
+        }}
+      />
+
+      <ConfirmDialog
+        open={portalDeleteIds != null}
+        title="Folder content is used in a portal"
+        message="Topics in the selected folder(s) are used in a portal configuration. Delete anyway? The portal will no longer show them."
+        confirmLabel="Delete anyway"
+        danger
+        onClose={() => setPortalDeleteIds(null)}
+        onConfirm={() => {
+          if (portalDeleteIds?.length) void deleteFolders(portalDeleteIds, true)
         }}
       />
     </div>

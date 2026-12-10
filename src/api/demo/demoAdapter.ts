@@ -1,21 +1,28 @@
 import type {
   ArticleDetail,
   ArticleSummary,
+  ArticleTemplate,
   ArticleType,
   CreateArticleInput,
   CreateFolderInput,
   EditArticleInput,
   EditFolderInput,
   FolderNode,
+  MyWorkStageCount,
+  QuickAccessList,
   UserProfile,
 } from '@/types'
 import {
   DEMO_SHARED_FOLDER_ID,
+  demoArticleTemplates,
   demoArticleTypes,
+  demoMyWork,
+  demoQuickAccessLists,
   demoUser,
   nextId,
   seedArticles,
   seedFolders,
+  seedSuggestions,
 } from './demoData'
 
 function cloneFolders(nodes: FolderNode[]): FolderNode[] {
@@ -81,10 +88,13 @@ export class DemoStore {
   articles: ArticleDetail[]
   user: UserProfile
   articleTypes: ArticleType[]
+  /** Suggestions live beside articles but never appear in folder lists. */
+  suggestions: ArticleDetail[]
 
   constructor() {
     this.folders = cloneFolders(seedFolders())
     this.articles = seedArticles().map((a) => ({ ...a }))
+    this.suggestions = seedSuggestions()
     this.user = { ...demoUser }
     this.articleTypes = [...demoArticleTypes]
   }
@@ -138,6 +148,10 @@ export class DemoStore {
     if (input.description !== undefined) found.node.description = input.description
     found.node.lastModifiedDate = new Date().toISOString()
     return { ...found.node, children: undefined }
+  }
+
+  deleteFolders(ids: string[]): void {
+    for (const id of ids) this.deleteFolder(id)
   }
 
   deleteFolder(id: string): void {
@@ -214,13 +228,28 @@ export class DemoStore {
       .sort((a, b) => a.name.localeCompare(b.name))
   }
 
+  /** Articles and suggestions both open in the editor. */
+  private findAny(id: string): ArticleDetail | undefined {
+    return this.articles.find((x) => x.id === id) ?? this.suggestions.find((x) => x.id === id)
+  }
+
+  private saveAny(a: ArticleDetail): void {
+    for (const list of [this.articles, this.suggestions]) {
+      const idx = list.findIndex((x) => x.id === a.id)
+      if (idx >= 0) list[idx] = a
+    }
+  }
+
   getArticle(id: string): ArticleDetail {
-    const a = this.articles.find((x) => x.id === id)
+    const a = this.findAny(id)
     if (!a) throw new Error('Article not found')
     return { ...a, content: a.content, attachments: [...(a.attachments ?? [])] }
   }
 
   createArticle(input: CreateArticleInput): ArticleDetail {
+    const templateContent = input.templateId
+      ? this.getArticleTemplate(input.templateId).content
+      : undefined
     const article: ArticleDetail = {
       id: nextId('a-'),
       name: input.name,
@@ -238,7 +267,7 @@ export class DemoStore {
       checkedOutBy: `${this.user.firstName} ${this.user.lastName}`,
       version: '1',
       includeInGenAI: false,
-      content: input.content ?? '<p></p>',
+      content: templateContent ?? input.content ?? '<p></p>',
       summary: input.summary,
       keywords: input.keywords,
       description: input.description,
@@ -261,7 +290,7 @@ export class DemoStore {
   }
 
   editArticle(input: EditArticleInput): ArticleDetail {
-    const a = this.articles.find((x) => x.id === input.id)
+    const a = this.findAny(input.id)
     if (!a) throw new Error('Article not found')
     if (input.name !== undefined) a.name = input.name
     if (input.content !== undefined) a.content = input.content
@@ -316,8 +345,7 @@ export class DemoStore {
     a.checkedOutBy = `${this.user.firstName} ${this.user.lastName}`
     a.checkedOutById = this.user.id
     a.lastModifiedDate = new Date().toISOString()
-    const idx = this.articles.findIndex((x) => x.id === id)
-    this.articles[idx] = a
+    this.saveAny(a)
     return a
   }
 
@@ -327,8 +355,7 @@ export class DemoStore {
     a.checkedOutBy = undefined
     a.checkedOutById = undefined
     a.lastModifiedDate = new Date().toISOString()
-    const idx = this.articles.findIndex((x) => x.id === id)
-    this.articles[idx] = a
+    this.saveAny(a)
     return a
   }
 
@@ -352,9 +379,53 @@ export class DemoStore {
       ...(a.versions ?? []),
     ]
     a.version = String(Number(a.version ?? 0) + 1)
-    const idx = this.articles.findIndex((x) => x.id === id)
-    this.articles[idx] = a
+    this.saveAny(a)
     return a
+  }
+
+  listArticleTemplates(articleTypeId: string): ArticleTemplate[] {
+    const type = this.articleTypes.find((t) => t.id === articleTypeId)
+    return (demoArticleTemplates[type?.name ?? ''] ?? []).map(({ content: _c, ...t }) => t)
+  }
+
+  getArticleTemplate(templateId: string): ArticleTemplate {
+    for (const list of Object.values(demoArticleTemplates)) {
+      const t = list.find((x) => x.id === templateId)
+      if (t) return { ...t }
+    }
+    throw new Error('Template not found')
+  }
+
+  listMyWork(reviewStage?: string): ArticleSummary[] {
+    return this.articles
+      .filter((a) => demoMyWork[a.id])
+      .map((a) => ({ ...stripContent(a), ...demoMyWork[a.id], status: 'pending' as const }))
+      .filter((a) => !reviewStage || a.reviewStage === reviewStage)
+  }
+
+  getMyWorkSummary(): MyWorkStageCount[] {
+    const counts = new Map<string, number>()
+    for (const a of this.listMyWork()) {
+      if (a.reviewStage) counts.set(a.reviewStage, (counts.get(a.reviewStage) ?? 0) + 1)
+    }
+    return [...counts].map(([name, count]) => ({ name, count }))
+  }
+
+  listSuggestionsToReview(): ArticleSummary[] {
+    return this.suggestions.map(stripContent)
+  }
+
+  listQuickAccessLists(): QuickAccessList[] {
+    return demoQuickAccessLists.map(({ articleIds: _ids, ...l }) => ({ ...l }))
+  }
+
+  listQuickAccessArticles(listId: string): ArticleSummary[] {
+    const list = demoQuickAccessLists.find((l) => l.id === listId)
+    if (!list) throw new Error('Quick Access List not found')
+    return list.articleIds
+      .map((id) => this.articles.find((a) => a.id === id))
+      .filter((a): a is ArticleDetail => Boolean(a))
+      .map(stripContent)
   }
 
   searchArticles(query: string): ArticleSummary[] {

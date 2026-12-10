@@ -1,4 +1,11 @@
-import type { ArticleDetail, ArticleType, FolderNode, UserProfile } from '@/types'
+import type {
+  ArticleDetail,
+  ArticleTemplate,
+  ArticleType,
+  FolderNode,
+  QuickAccessList,
+  UserProfile,
+} from '@/types'
 
 export const demoUser: UserProfile = {
   id: 'u-1001',
@@ -8,6 +15,8 @@ export const demoUser: UserProfile = {
   email: 'alex.morgan@example.com',
   department: 'Knowledge Services',
   departmentId: '999',
+  languages: [{ id: '1', code: 'en-us', label: 'English (US)', isDefault: true }],
+  defaultLanguage: 'en-us',
 }
 
 export const demoArticleTypes: ArticleType[] = [
@@ -429,3 +438,106 @@ export function seedArticles(): ArticleDetail[] {
     },
   ]
 }
+
+/** Templates per article type name (General has none → "no template"). */
+export const demoArticleTemplates: Record<string, ArticleTemplate[]> = {
+  'How-to': [
+    {
+      id: 'tpl-howto',
+      name: 'Step-by-step procedure',
+      isSystemCreated: true,
+      content: `<h2>Overview</h2>
+<p>Describe what this procedure accomplishes.</p>
+<h2>Before you begin</h2>
+<ul><li>Prerequisite</li></ul>
+<h2>Steps</h2>
+<ol><li>First step</li><li>Second step</li></ol>
+<h2>Result</h2>
+<p>What the customer should see when done.</p>`,
+    },
+  ],
+  Troubleshooting: [
+    {
+      id: 'tpl-ts',
+      name: 'Symptom / cause / resolution',
+      content: `<h2>Symptom</h2><p></p><h2>Cause</h2><p></p><h2>Resolution</h2><ol><li></li></ol>`,
+    },
+  ],
+  FAQ: [
+    {
+      id: 'tpl-faq',
+      name: 'Question and answer',
+      content: `<h2>Question</h2><p></p><h2>Answer</h2><p></p>`,
+    },
+  ],
+}
+
+/** Articles sitting in review stages the demo user contributes to. */
+export const demoMyWork: Record<string, { reviewStage: string; workflow: string }> = {
+  'a-1004': { reviewStage: 'Legal Review', workflow: 'Standard Article Review' },
+  'a-1009': { reviewStage: 'Editorial Review', workflow: 'Standard Article Review' },
+  'a-1010': { reviewStage: 'Editorial Review', workflow: 'Internal Content' },
+}
+
+export function seedSuggestions(): ArticleDetail[] {
+  const ago = (days: number) => new Date(Date.now() - days * 86400000).toISOString()
+  const base = {
+    status: 'pending' as const,
+    articleType: 'General',
+    language: 'en-us',
+    checkedOut: false,
+    version: '1',
+    includeInGenAI: false,
+    topics: [],
+    attachments: [],
+    versions: [],
+    customAttributes: [],
+    reviewStage: 'Suggestion Review',
+    workflow: 'Suggestion Workflow',
+  }
+  return [
+    {
+      ...base,
+      id: 's-2001',
+      name: 'Suggestion: How to change billing currency',
+      folderId: 'f-billing',
+      author: 'Jordan Lee',
+      createdBy: 'Jordan Lee',
+      createdDate: ago(3),
+      lastModifiedBy: 'Jordan Lee',
+      lastModifiedDate: ago(3),
+      content: '<p>Customers keep asking how to switch invoices from USD to EUR.</p>',
+    },
+    {
+      ...base,
+      id: 's-2002',
+      name: 'Suggestion: Add MFA reset steps',
+      folderId: 'f-account',
+      author: 'Priya Shah',
+      createdBy: 'Priya Shah',
+      createdDate: ago(1),
+      lastModifiedBy: 'Priya Shah',
+      lastModifiedDate: ago(1),
+      content: '<p>The password reset article does not cover MFA device resets.</p>',
+    },
+  ]
+}
+
+export const demoQuickAccessLists: (QuickAccessList & { articleIds: string[] })[] = [
+  {
+    id: 'ql-1',
+    name: 'Top Articles',
+    isSystemCreated: true,
+    articleIds: ['a-1001', 'a-1002', 'a-1003'],
+  },
+  {
+    id: 'ql-2',
+    name: 'Billing Essentials',
+    articleIds: ['a-1003', 'a-1004'],
+  },
+  {
+    id: 'ql-3',
+    name: 'New Author Onboarding',
+    articleIds: ['a-1007', 'a-1010'],
+  },
+]

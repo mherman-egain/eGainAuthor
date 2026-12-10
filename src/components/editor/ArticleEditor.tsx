@@ -10,7 +10,7 @@ import { isCheckedOutByUser } from '@/api/mappers'
 import { useConsoleStore } from '@/store/consoleStore'
 import { useSessionStore } from '@/store/sessionStore'
 import { useToastStore } from '@/store/toastStore'
-import { folderPath, articlePath } from '@/utils/deepLinks'
+import { folderPath } from '@/utils/deepLinks'
 import { formatDate, statusLabel } from '@/utils/format'
 import styles from './ArticleEditor.module.css'
 
@@ -19,7 +19,7 @@ const SAVED_STATUS_MS = 2500
 
 type SaveStatus = 'idle' | 'saving' | 'saved'
 
-export function ArticleEditor() {
+export function ArticleEditor({ onBackToList }: { onBackToList?: () => void } = {}) {
   const {
     selectedArticleId,
     articleDetail,
@@ -185,9 +185,7 @@ export function ArticleEditor() {
                   variant="primary"
                   size="sm"
                   onClick={() => {
-                    if (selectedFolderId && selectedArticleId) {
-                      navigate(articlePath(selectedFolderId, selectedArticleId))
-                    }
+                    // URL already names this article; just reload it.
                     void selectArticle(selectedArticleId)
                   }}
                 >
@@ -197,7 +195,8 @@ export function ArticleEditor() {
                   variant="ghost"
                   size="sm"
                   onClick={() => {
-                    if (selectedFolderId) navigate(folderPath(selectedFolderId))
+                    if (onBackToList) onBackToList()
+                    else if (selectedFolderId) navigate(folderPath(selectedFolderId))
                     else navigate('/')
                   }}
                 >

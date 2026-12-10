@@ -110,8 +110,10 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
         client: live,
         bootstrapped: true,
       })
-      // Refresh user profile so department.id stays current
-      if (!departmentId || !saved.user?.departmentId) {
+      // Refresh user profile so department.id stays current, and so sessions saved
+      // before languages carried numeric ids (needed by Create Article) pick them up.
+      const languagesLackIds = !saved.user?.languages?.some((l) => l.id)
+      if (!departmentId || !saved.user?.departmentId || languagesLackIds) {
         void resolveLoggedInUser(
           {
             serverUrl: restored.serverUrl,
@@ -217,6 +219,9 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
     clearArticleLastModified()
     void import('./consoleStore').then(({ useConsoleStore }) => {
       useConsoleStore.getState().resetConsole()
+    })
+    void import('./workspaceStore').then(({ useWorkspaceStore }) => {
+      useWorkspaceStore.getState().resetWorkspace()
     })
     set({
       accessToken: undefined,

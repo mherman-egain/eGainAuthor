@@ -33,6 +33,10 @@ export type UiPrefs = {
   folderWidth?: number
   /** Articles panel width in px. */
   articleWidth?: number
+  /** New Article dialog default article type name. */
+  defaultArticleType?: string
+  /** New Article dialog default template id per article type name ('' = none). */
+  defaultTemplateByType?: Record<string, string>
 }
 
 export function loadUiPrefs(): UiPrefs {
