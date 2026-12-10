@@ -1,5 +1,6 @@
 import type {
   ArticleDetail,
+  ArticleWorkflow,
   ArticleTemplate,
   ArticleType,
   FolderNode,
@@ -471,6 +472,37 @@ export const demoArticleTemplates: Record<string, ArticleTemplate[]> = {
     },
   ],
 }
+
+/** Demo knowledge workflows; stages are ordered Draft … Published. */
+export const demoWorkflows: ArticleWorkflow[] = [
+  {
+    id: 'wf-1',
+    name: 'Standard Article Review',
+    stages: [
+      { id: '101', name: 'Draft', order: 1, isSystemCreated: true },
+      { id: '102', name: 'Editorial Review', order: 2, isSystemCreated: false },
+      { id: '103', name: 'Legal Review', order: 3, isSystemCreated: false },
+      { id: '104', name: 'Published', order: 4, isSystemCreated: true },
+    ],
+  },
+  {
+    id: 'wf-2',
+    name: 'Internal Content',
+    stages: [
+      { id: '201', name: 'Draft', order: 1, isSystemCreated: true },
+      { id: '202', name: 'Editorial Review', order: 2, isSystemCreated: false },
+      { id: '203', name: 'Published', order: 3, isSystemCreated: true },
+    ],
+  },
+  {
+    id: 'wf-3',
+    name: 'Default Workflow',
+    stages: [
+      { id: '301', name: 'Draft', order: 1, isSystemCreated: true },
+      { id: '302', name: 'Published', order: 2, isSystemCreated: true },
+    ],
+  },
+]
 
 /** Articles sitting in review stages the demo user contributes to. */
 export const demoMyWork: Record<string, { reviewStage: string; workflow: string }> = {

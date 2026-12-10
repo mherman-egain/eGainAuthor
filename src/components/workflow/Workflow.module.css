@@ -1,0 +1,184 @@
+/* Clickable workflow-stage pill */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.5rem;
+  border-radius: var(--eg-radius-pill, 999px);
+  background: var(--eg-info-bg);
+  color: var(--eg-info);
+  font-size: 0.7rem;
+  font-weight: 600;
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.badge:hover {
+  border-color: var(--eg-info);
+}
+
+.badge:focus-visible {
+  outline: 2px solid var(--eg-focus);
+  outline-offset: 1px;
+}
+
+/* Stages pop-up */
+.dialogArticle {
+  margin: 0 0 0.75rem;
+  font-weight: 600;
+  color: var(--eg-ink);
+}
+
+.dialogNote {
+  margin: 0;
+  color: var(--eg-ink-secondary);
+}
+
+.dialogError {
+  margin: 0;
+  color: var(--eg-danger);
+}
+
+.stageList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.stageItem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.45rem 0;
+}
+
+/* Connector line between markers */
+.stageItem + .stageItem::before {
+  content: '';
+  position: absolute;
+  left: 0.8rem;
+  top: -0.45rem;
+  height: 0.9rem;
+  border-left: 2px solid var(--eg-border);
+}
+
+.stageMarker {
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--eg-surface-3);
+  color: var(--eg-muted);
+  border: 2px solid var(--eg-border);
+}
+
+.stageName {
+  color: var(--eg-ink-secondary);
+}
+
+.stageHere {
+  margin-left: auto;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--eg-brand);
+}
+
+.stage_done .stageMarker {
+  background: var(--eg-success-bg);
+  color: var(--eg-success);
+  border-color: var(--eg-success);
+}
+
+.stage_current .stageMarker {
+  background: var(--eg-brand);
+  color: #fff;
+  border-color: var(--eg-brand);
+}
+
+.stage_current .stageName {
+  color: var(--eg-ink);
+  font-weight: 700;
+}
+
+.stage_current {
+  background: var(--eg-brand-softer);
+  border-radius: var(--eg-radius);
+  margin: 0 -0.5rem;
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+}
+
+/* Editor: move-to-stage menu */
+.move {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+
+
+
+
+.menu {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  min-width: 220px;
+  background: var(--eg-surface);
+  border: 1px solid var(--eg-border);
+  border-radius: var(--eg-radius);
+  box-shadow: var(--eg-shadow-lg);
+  padding: 0.35rem;
+  z-index: 40;
+}
+
+.menu button {
+  display: flex;
+  gap: 0.4rem;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 0.5rem 0.6rem;
+  border-radius: var(--eg-radius);
+  cursor: pointer;
+  font-size: 0.875rem;
+  color: var(--eg-ink);
+}
+
+.menu button:hover {
+  background: var(--eg-surface-2);
+}
+
+.menuPublish {
+  font-weight: 700;
+  color: var(--eg-brand) !important;
+}
+
+.menuHeading {
+  margin: 0.35rem 0.6rem 0.15rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--eg-muted);
+}
+
+.menuNote {
+  margin: 0.4rem 0.6rem;
+  font-size: 0.85rem;
+  color: var(--eg-ink-secondary);
+}

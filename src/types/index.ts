@@ -82,8 +82,12 @@ export interface ArticleSummary {
   includeInGenAI?: boolean
   /** Workflow review stage (My Work / suggestions). */
   reviewStage?: string
+  /** Review stage id (versions.version[].articleReviewDetails.currentReviewStage.id). */
+  reviewStageId?: string
   /** Workflow name (My Work / suggestions). */
   workflow?: string
+  /** Workflow id (articleReviewDetails.currentWorkflow.id). */
+  workflowId?: string
   /** Folder path when the list API returns it. */
   folderPath?: string
 }
@@ -248,4 +252,29 @@ export function isSessionExpiredError(err: unknown): boolean {
   }
   if (status === 401) return true
   return false
+}
+
+/** One stage of a knowledge workflow (GET /kb/articleworkflow/{id}?$attribute=reviewStages). */
+export interface WorkflowStage {
+  id: string
+  name: string
+  /** 1-based position in the workflow, when the API returns it. */
+  order?: number
+  isSystemCreated?: boolean
+}
+
+export interface ArticleWorkflow {
+  id: string
+  name: string
+  /** Ordered: Draft … Published. */
+  stages: WorkflowStage[]
+}
+
+/**
+ * Stages the current user may move an article to (GET /kb/article/{id}/mystages).
+ * When the user may publish, the Published stage is included in `forward`.
+ */
+export interface ArticleStageMoves {
+  forward: WorkflowStage[]
+  backward: WorkflowStage[]
 }

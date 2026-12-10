@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import clsx from 'clsx'
 import { Button } from '@/components/common/Button'
+import { LockIcon } from '@/components/common/LockIcon'
 import { EmptyState } from '@/components/common/EmptyState'
 import { SkeletonBlock } from '@/components/common/Skeleton'
 import { HtmlEditor } from '@/components/editor/HtmlEditor'
+import { StageMoveControl } from '@/components/workflow/StageMoveControl'
+import { StageBadge } from '@/components/workflow/WorkflowStages'
 import { resolveArticleLastModified } from '@/api/articleStamp'
 import { isCheckedOutByUser } from '@/api/mappers'
 import { useConsoleStore } from '@/store/consoleStore'
@@ -12,6 +15,7 @@ import { useSessionStore } from '@/store/sessionStore'
 import { useToastStore } from '@/store/toastStore'
 import { folderPath } from '@/utils/deepLinks'
 import { formatDate, statusLabel } from '@/utils/format'
+import type { WorkflowStage } from '@/types'
 import styles from './ArticleEditor.module.css'
 
 const AUTO_SAVE_IDLE_MS = 5000
@@ -263,25 +267,45 @@ export function ArticleEditor({ onBackToList }: { onBackToList?: () => void } = 
     }
   }
 
+  const changeStage = async (stage: WorkflowStage) => {
+    try {
+      if (useConsoleStore.getState().articleDirty) await save()
+      const updated = await getClient().changeStage(articleDetail.id, stage.id, language)
+      applyArticleApiResult(updated)
+      pushToast({ type: 'success', message: `Moved to ${stage.name}` })
+    } catch (err) {
+      pushToast({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Could not move the article',
+      })
+    }
+  }
+
   // Remount editor when article or lock mode changes — not on every lastModified bump
   // (save/checkin would wipe the caret if LMD were in the key).
   const contentKey = `${articleDetail.id}:${canEdit ? 'edit' : 'ro'}:${articleDetail.version ?? ''}`
 
-  const statusChip = canEdit
-    ? { label: 'Editing', cls: styles.chipEditing }
-    : isCheckedOut
-      ? {
-          label: `Locked by ${articleDetail.checkedOutBy || 'another user'}`,
-          cls: styles.chipLocked,
-        }
-      : { label: 'Read-only', cls: styles.chipReadonly }
-
   return (
     <div className={styles.panel}>
       <div className={styles.toolbar}>
-        <span className={clsx(styles.statusChip, statusChip.cls)}>
-          {statusChip.label}
-        </span>
+        {/* Workflow stage replaces the old Editing/Read-only chip; click for the whole workflow. */}
+        <StageBadge
+          className={styles.stageChip}
+          stageName={articleDetail.reviewStage}
+          stageId={articleDetail.reviewStageId}
+          workflowId={articleDetail.workflowId}
+          workflowName={articleDetail.workflow}
+          articleName={articleDetail.name}
+          fallbackLabel={statusLabel(articleDetail.status)}
+        />
+        {isCheckedOut && !canEdit ? (
+          <span
+            className={styles.lockedBy}
+            title={`Checked out by ${articleDetail.checkedOutBy || 'another user'}`}
+          >
+            <LockIcon /> {articleDetail.checkedOutBy || 'Locked'}
+          </span>
+        ) : null}
         <Button
           variant="primary"
           size="sm"
@@ -302,14 +326,12 @@ export function ArticleEditor({ onBackToList }: { onBackToList?: () => void } = 
         >
           Save
         </Button>
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={!canEdit}
-          onClick={() => void publish()}
-        >
-          Publish
-        </Button>
+        <StageMoveControl
+          article={articleDetail}
+          canEdit={canEdit}
+          onPublish={publish}
+          onChangeStage={changeStage}
+        />
         <Button
           variant="ghost"
           size="sm"
@@ -354,8 +376,6 @@ export function ArticleEditor({ onBackToList }: { onBackToList?: () => void } = 
         />
       </div>
       <div className={styles.metaRow}>
-        <span>{statusLabel(articleDetail.status)}</span>
-        <span>·</span>
         <span>ID {articleDetail.alternateId || articleDetail.id}</span>
         <span>·</span>
         <span>Updated {formatDate(articleDetail.lastModifiedDate)}</span>

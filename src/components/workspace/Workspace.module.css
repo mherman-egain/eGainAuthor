@@ -38,17 +38,6 @@
 }
 
 /* My Work: the badge shows the workflow stage, so keep stage names readable. */
-.stagePill {
-  background: var(--eg-info-bg);
-  color: var(--eg-info);
-  text-transform: none;
-  letter-spacing: 0;
-  max-width: 14rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .lock {
   display: inline-flex;
   align-items: center;

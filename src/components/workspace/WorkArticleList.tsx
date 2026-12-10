@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
 import clsx from 'clsx'
+import { LockIcon } from '@/components/common/LockIcon'
+import { StageBadge } from '@/components/workflow/WorkflowStages'
 import { Button } from '@/components/common/Button'
 import { EmptyState } from '@/components/common/EmptyState'
 import { SearchInput } from '@/components/common/SearchInput'
@@ -23,15 +25,6 @@ function statusClass(status: ArticleStatus) {
     default:
       return undefined
   }
-}
-
-function LockIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden fill="none">
-      <rect x="4" y="11" width="16" height="10" rx="2" stroke="currentColor" strokeWidth="2.2" />
-      <path d="M8 11V7a4 4 0 0 1 8 0v4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-    </svg>
-  )
 }
 
 type Props = {
@@ -120,12 +113,14 @@ export function WorkArticleList({
                 <div className={listStyles.meta}>
                   {showWorkflow ? (
                     // The workflow stage is the meaningful state in My Work.
-                    <span
-                      className={clsx(listStyles.pill, styles.stagePill)}
-                      title={article.reviewStage ? `Workflow stage: ${article.reviewStage}` : undefined}
-                    >
-                      {article.reviewStage || statusLabel(article.status)}
-                    </span>
+                    <StageBadge
+                      stageName={article.reviewStage}
+                      stageId={article.reviewStageId}
+                      workflowId={article.workflowId}
+                      workflowName={article.workflow}
+                      articleName={article.name}
+                      fallbackLabel={statusLabel(article.status)}
+                    />
                   ) : (
                     <span className={clsx(listStyles.pill, statusClass(article.status))}>
                       {statusLabel(article.status)}

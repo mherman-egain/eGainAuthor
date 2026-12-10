@@ -1,5 +1,7 @@
 import type {
   ArticleDetail,
+  ArticleStageMoves,
+  ArticleWorkflow,
   ArticleSummary,
   ArticleTemplate,
   ArticleType,
@@ -15,16 +17,78 @@ import {
   chunkArray,
   executeComposite,
 } from './composite'
+import { ApiError } from '@/types'
 import { apiRequest, wsPath, type RequestAuth } from './http'
+import { kbLanguageIdForCode } from './kbLanguages'
 import {
   extractVersionLastModified,
   extractWorkingVersionId,
   mapArticleDetail,
   mapArticleSummary,
   mapArticleTemplate,
+  mapArticleStageMoves,
   mapArticleType,
+  mapArticleWorkflow,
   unwrapList,
 } from './mappers'
+
+/**
+ * GET /kb/articleworkflow/{id}?$attribute=reviewStages — every stage of the
+ * workflow in order (Draft … Published). Only `$attribute` is accepted.
+ */
+export async function getArticleWorkflow(
+  auth: RequestAuth,
+  workflowId: string,
+): Promise<ArticleWorkflow> {
+  const data = await apiRequest(
+    auth,
+    `${wsPath(`kb/articleworkflow/${encodeURIComponent(workflowId)}`)}?$attribute=reviewStages`,
+  )
+  return mapArticleWorkflow(data)
+}
+
+/**
+ * GET /kb/article/{id}/mystages — stages the caller may move the article to.
+ * The Published stage appears in `forward` when the caller may publish.
+ * Accepts only `$attribute` (no `$lang`).
+ */
+export async function getArticleStageMoves(
+  auth: RequestAuth,
+  articleId: string,
+): Promise<ArticleStageMoves> {
+  const data = await apiRequest(
+    auth,
+    wsPath(`kb/article/${encodeURIComponent(articleId)}/mystages`),
+  )
+  if (!data) return { forward: [], backward: [] }
+  return mapArticleStageMoves(data)
+}
+
+/**
+ * PUT /kb/article/changestage?$lang= — check in and move the checked-out article
+ * to another review stage. Body is a single article (not wrapped in `article[]`):
+ * `{id, versions.version[0].lastModified, reviewStage:{id}}`. The Published stage
+ * is refused here; use publish instead.
+ */
+export async function changeArticleStage(
+  auth: RequestAuth,
+  articleId: string,
+  reviewStageId: string,
+  language = 'en-us',
+): Promise<ArticleDetail> {
+  const stamp = await fetchVersionConcurrencyStamp(auth, articleId, language)
+  const body = {
+    id: articleId,
+    ...versionConcurrencyOnly(stamp),
+    reviewStage: { id: Number(reviewStageId) },
+  }
+  const data = await apiRequest(
+    auth,
+    `${wsPath('kb/article/changestage')}?$attribute=all&${langParam(language)}`,
+    { method: 'PUT', body: JSON.stringify(body) },
+  )
+  return detailFromResponseOrGet(auth, articleId, language, data)
+}
 
 function langParam(language?: string): string {
   return `$lang=${encodeURIComponent(language || 'en-us')}`
@@ -207,11 +271,34 @@ export async function getArticle(
   articleId: string,
   language = 'en-us',
 ): Promise<ArticleDetail> {
+  // GET /kb/article/{id} returns only published + available articles (404 for a
+  // new or never-published draft). Fall back to the latest version, which
+  // includes drafts and versions in review.
+  let data: unknown
+  try {
+    data = await apiRequest(
+      auth,
+      `${wsPath(`kb/article/${articleId}`)}?$attribute=all&${langParam(language)}`,
+    )
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status !== 404) throw err
+    return getLatestArticleVersion(auth, articleId, language)
+  }
+  const list = unwrapList(data, ['article'])
+  return mapDetailAndRemember(list[0] ?? data)
+}
+
+/** GET /kb/article/{id}/latest — newest version, published or not. */
+export async function getLatestArticleVersion(
+  auth: RequestAuth,
+  articleId: string,
+  language = 'en-us',
+): Promise<ArticleDetail> {
   const data = await apiRequest(
     auth,
-    `${wsPath(`kb/article/${articleId}`)}?$attribute=all&${langParam(language)}`,
+    `${wsPath(`kb/article/${encodeURIComponent(articleId)}/latest`)}?$attribute=all&${langParam(language)}`,
   )
-  const list = unwrapList(data, ['article'])
+  const list = unwrapList(data, ['article', 'articles'])
   return mapDetailAndRemember(list[0] ?? data)
 }
 
@@ -233,19 +320,21 @@ function languageIdMap(raws: unknown[]): Map<string, string> {
 
 /**
  * Create Article requires a numeric `language.id` (code is rejected). Sources, in order:
- * 1. the id from the user profile (`knownId`);
- * 2. GET /administration/helper/language/kblanguage?department={name} — the route requires
- *    exactly one of `department` (department NAME) or `space=global`;
- * 3. `language.id` on an existing article in the target folder.
+ * 1. eGain's fixed code → id table (what the eGain KB console uses);
+ * 2. the id from the user profile (`knownId`), for codes not in the table;
+ * 3. for codes not in the table: GET /administration/helper/language/kblanguage, which
+ *    requires exactly one of `department` (department NAME) or `space=global`.
  */
 export async function resolveKbLanguageId(
   auth: RequestAuth,
   code: string,
-  options: { knownId?: string; departmentName?: string; folderId?: string } = {},
+  options: { knownId?: string; departmentName?: string } = {},
 ): Promise<string> {
+  const fixed = kbLanguageIdForCode(code)
+  if (fixed) return fixed
   if (options.knownId) return options.knownId
-  const key = code.toLowerCase()
 
+  const key = code.toLowerCase()
   const scope = options.departmentName
     ? `department=${encodeURIComponent(options.departmentName)}`
     : 'space=global'
@@ -259,32 +348,13 @@ export async function resolveKbLanguageId(
       map = languageIdMap(unwrapList(data, ['kbLanguage', 'language', 'languages']))
       if (map.size > 0) kbLanguageIdCache.set(scope, map)
     } catch {
-      // Permission or parameter problems: fall through to the folder lookup.
       map = new Map()
     }
   }
   const fromHelper = map.get(key)
   if (fromHelper) return fromHelper
 
-  if (options.folderId) {
-    try {
-      const data = await apiRequest(
-        auth,
-        `${wsPath('kb/article')}?folder=${encodeURIComponent(options.folderId)}&$pagesize=5&${langParam(code)}`,
-      )
-      const langs = unwrapList(data, ['article', 'articles']).map(
-        (a) => ((a ?? {}) as Record<string, unknown>).language,
-      )
-      const fromArticles = languageIdMap(langs).get(key)
-      if (fromArticles) return fromArticles
-    } catch {
-      // ignore; reported below
-    }
-  }
-
-  throw new Error(
-    `Cannot create article: could not find the KB language id for "${code}". Sign out and sign in again so your profile languages reload.`,
-  )
+  throw new Error(`Cannot create article: unknown KB language "${code}".`)
 }
 
 export async function createArticle(
@@ -295,7 +365,6 @@ export async function createArticle(
   const languageId = await resolveKbLanguageId(auth, language, {
     knownId: input.languageId,
     departmentName: input.departmentName,
-    folderId: input.folderId,
   })
 
   let content = input.content
@@ -323,7 +392,7 @@ export async function createArticle(
   }
   const data = await apiRequest(
     auth,
-    `${wsPath('kb/article')}?$attribute=all&${langParam(language)}`,
+    `${wsPath('kb/article')}?$attribute=all`,
     {
       method: 'POST',
       body: JSON.stringify(body),
@@ -335,8 +404,9 @@ export async function createArticle(
   if (!detail?.id) {
     throw new Error('Article was created but the response had no article id.')
   }
-  // The create response carries only summary attributes — GET the full article.
-  return getArticle(auth, detail.id, language)
+  // The create response carries only summary attributes. A new article is an
+  // unpublished draft, so read it via /latest (plain GET /kb/article/{id} 404s).
+  return getLatestArticleVersion(auth, detail.id, language)
 }
 
 /** GET /kb/articleTemplate?articleType={id}&$lang= (both required). */
@@ -629,8 +699,12 @@ export async function getArticleVersions(
   })
 }
 
-export async function listArticleTypes(auth: RequestAuth): Promise<ArticleType[]> {
-  // Docs: GET /kb/articleType?department={Id} — department from logged-in user
+export async function listArticleTypes(
+  auth: RequestAuth,
+  language = 'en-us',
+): Promise<ArticleType[]> {
+  // GET /kb/articleType?department={id}[&$lang] — `department` (numeric id) is
+  // required; only `$lang` is optional. `$attribute` is rejected with a 400.
   const dept = auth.departmentId
   if (!dept) {
     throw new Error(
@@ -639,7 +713,7 @@ export async function listArticleTypes(auth: RequestAuth): Promise<ArticleType[]
   }
   const data = await apiRequest(
     auth,
-    `${wsPath('kb/articleType')}?department=${encodeURIComponent(dept)}&$attribute=all`,
+    `${wsPath('kb/articleType')}?department=${encodeURIComponent(dept)}&${langParam(language)}`,
   )
   return unwrapList(data, ['articleType', 'articleTypes']).map(mapArticleType)
 }

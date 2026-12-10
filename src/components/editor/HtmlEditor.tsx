@@ -71,7 +71,7 @@ const EDITOR_INIT = {
   font_size_formats: '8pt 10pt 12pt 14pt 16pt 18pt 24pt 36pt',
   content_style:
     'body { font-family: "Open Sans", Segoe UI, sans-serif; font-size: 15px; ' +
-    'line-height: 1.6; color: #172b4d; max-width: 42rem; margin: 1.25rem auto; padding: 0 1.25rem; } ' +
+    'line-height: 1.6; color: #172b4d; margin: 1rem 1.25rem; } ' +
     'h1,h2,h3 { font-weight: 700; letter-spacing: -0.01em; } ' +
     'img { max-width: 100%; height: auto; } ' +
     'table { border-collapse: collapse; width: 100%; } ' +

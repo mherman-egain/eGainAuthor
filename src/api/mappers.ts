@@ -1,4 +1,7 @@
 import type {
+  ArticleStageMoves,
+  ArticleWorkflow,
+  WorkflowStage,
   ArticleDetail,
   ArticleStatus,
   ArticleSummary,
@@ -387,6 +390,18 @@ export function mapArticleSummary(raw: unknown, folderIdFallback?: string): Arti
       asRecord(o.reviewStage).name,
       o.reviewStageName,
     ),
+    reviewStageId: pickString(
+      asRecord(asRecord(version.articleReviewDetails).currentReviewStage).id,
+      asRecord(asRecord(o.articleReviewDetails).currentReviewStage).id,
+      asRecord(version.currentReviewStage).id,
+      asRecord(o.currentReviewStage).id,
+    ),
+    workflowId: pickString(
+      asRecord(asRecord(version.articleReviewDetails).currentWorkflow).id,
+      asRecord(asRecord(o.articleReviewDetails).currentWorkflow).id,
+      asRecord(version.currentWorkflow).id,
+      asRecord(o.currentWorkflow).id,
+    ),
     workflow: pickString(
       asRecord(asRecord(version.articleReviewDetails).currentWorkflow).name,
       asRecord(asRecord(o.articleReviewDetails).currentWorkflow).name,
@@ -741,4 +756,42 @@ export function buildSubtreeUnder(
   }
   sortRec(roots)
   return roots
+}
+
+/** Review stage from articleworkflow / mystages responses. */
+export function mapWorkflowStage(raw: unknown): WorkflowStage {
+  const o = asRecord(raw)
+  const order = Number(o.order)
+  return {
+    id: pickString(o.id) ?? '',
+    name: pickString(o.name) ?? 'Draft',
+    order: Number.isFinite(order) && o.order !== undefined ? order : undefined,
+    isSystemCreated:
+      o.isSystemCreated === undefined ? undefined : o.isSystemCreated === true || o.isSystemCreated === 'yes',
+  }
+}
+
+function stagesFrom(raw: unknown): WorkflowStage[] {
+  return unwrapList(raw, ['reviewStage', 'reviewStages', 'stage'])
+    .map(mapWorkflowStage)
+    .filter((s) => s.id)
+}
+
+/** GET /kb/articleworkflow/{id}?$attribute=reviewStages → workflow[0].reviewStages.reviewStage[]. */
+export function mapArticleWorkflow(raw: unknown): ArticleWorkflow {
+  const list = unwrapList(raw, ['workflow'])
+  const o = asRecord(list[0] ?? raw)
+  const stages = stagesFrom(o.reviewStages)
+  stages.sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+  return { id: pickString(o.id) ?? '', name: pickString(o.name) ?? '', stages }
+}
+
+/** GET /kb/article/{id}/mystages → {forwardStages:{reviewStage[]}, backwardStages:{reviewStage[]}}. */
+export function mapArticleStageMoves(raw: unknown): ArticleStageMoves {
+  const root = asRecord(raw)
+  const o = root.userStages ? asRecord(root.userStages) : root
+  return {
+    forward: stagesFrom(o.forwardStages),
+    backward: stagesFrom(o.backwardStages),
+  }
 }

@@ -16,39 +16,26 @@
   background: var(--eg-surface);
 }
 
-.statusChip {
+.stageChip {
+  padding: 0.2rem 0.6rem;
+  margin-right: 0.35rem;
+  font-size: 0.72rem;
+}
+
+.lockedBy {
   display: inline-flex;
   align-items: center;
-  padding: 0.2rem 0.55rem;
+  gap: 0.25rem;
   margin-right: 0.35rem;
-  border-radius: var(--eg-radius-pill);
-  font-size: 0.7rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--eg-warning);
   white-space: nowrap;
 }
 
-.chipEditing {
-  background: var(--eg-success-bg);
-  color: var(--eg-success);
-}
-
-.chipLocked {
-  background: var(--eg-warning-bg);
-  color: var(--eg-warning);
-}
-
-.chipReadonly {
-  background: var(--eg-surface-3);
-  color: var(--eg-muted);
-}
-
 .titleRow {
-  padding: 1.5rem 2.5rem 0.35rem;
-  max-width: 56rem;
+  padding: 1.25rem 1.5rem 0.35rem;
   width: 100%;
-  margin: 0 auto;
   box-sizing: border-box;
 }
 
@@ -74,10 +61,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.45rem;
-  padding: 0 2.5rem 1rem;
-  max-width: 56rem;
+  padding: 0 1.5rem 0.85rem;
   width: 100%;
-  margin: 0 auto;
   box-sizing: border-box;
   font-size: 0.8125rem;
   color: var(--eg-muted);
@@ -94,9 +79,6 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  max-width: 56rem;
-  width: calc(100% - 2.5rem);
-  align-self: center;
 }
 
 .autoSave {

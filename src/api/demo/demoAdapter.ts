@@ -1,5 +1,7 @@
 import type {
   ArticleDetail,
+  ArticleStageMoves,
+  ArticleWorkflow,
   ArticleSummary,
   ArticleTemplate,
   ArticleType,
@@ -17,6 +19,7 @@ import {
   demoArticleTemplates,
   demoArticleTypes,
   demoMyWork,
+  demoWorkflows,
   demoQuickAccessLists,
   demoUser,
   nextId,
@@ -243,7 +246,62 @@ export class DemoStore {
   getArticle(id: string): ArticleDetail {
     const a = this.findAny(id)
     if (!a) throw new Error('Article not found')
-    return { ...a, content: a.content, attachments: [...(a.attachments ?? [])] }
+    const copy = { ...a, content: a.content, attachments: [...(a.attachments ?? [])] }
+    // Suggestions carry their own stage/workflow from the seed data.
+    return this.articles.some((x) => x.id === id) ? this.withStage(copy) : copy
+  }
+
+  // ---- Workflows -------------------------------------------------------
+  /** Article id → current review stage id (absent = derived from status). */
+  private stageOf = new Map<string, string>()
+
+  private workflowFor(id: string): ArticleWorkflow {
+    const name = demoMyWork[id]?.workflow
+    return demoWorkflows.find((w) => w.name === name) ?? demoWorkflows[demoWorkflows.length - 1]
+  }
+
+  private currentStageId(a: ArticleSummary): string {
+    const wf = this.workflowFor(a.id)
+    const set = this.stageOf.get(a.id)
+    if (set) return set
+    const named = demoMyWork[a.id]?.reviewStage
+    const byName = named ? wf.stages.find((s) => s.name === named) : undefined
+    if (byName) return byName.id
+    const last = wf.stages[wf.stages.length - 1]
+    return a.status === 'live' ? last.id : wf.stages[0].id
+  }
+
+  private withStage<T extends ArticleSummary>(a: T): T {
+    const wf = this.workflowFor(a.id)
+    const stageId = this.currentStageId(a)
+    const stage = wf.stages.find((s) => s.id === stageId)
+    return { ...a, workflow: wf.name, workflowId: wf.id, reviewStage: stage?.name, reviewStageId: stageId }
+  }
+
+  getWorkflow(id: string): ArticleWorkflow {
+    const wf = demoWorkflows.find((w) => w.id === id)
+    if (!wf) throw new Error('Workflow not found')
+    return { ...wf, stages: wf.stages.map((s) => ({ ...s })) }
+  }
+
+  getStageMoves(id: string): ArticleStageMoves {
+    const a = this.getArticle(id)
+    const wf = this.workflowFor(id)
+    const i = wf.stages.findIndex((s) => s.id === a.reviewStageId)
+    return { backward: wf.stages.slice(0, Math.max(i, 0)), forward: wf.stages.slice(i + 1) }
+  }
+
+  changeStage(id: string, stageId: string): ArticleDetail {
+    const wf = this.workflowFor(id)
+    const idx = wf.stages.findIndex((s) => s.id === stageId)
+    if (idx < 0) throw new Error('Review stage is not part of this workflow.')
+    if (idx === wf.stages.length - 1) throw new Error('Use Publish to move to the Published stage.')
+    const a = this.findAny(id)
+    if (!a) throw new Error('Article not found')
+    this.stageOf.set(id, stageId)
+    a.status = idx === 0 ? 'draft' : 'pending'
+    this.saveAny(a)
+    return this.checkin(id)
   }
 
   createArticle(input: CreateArticleInput): ArticleDetail {
@@ -360,6 +418,8 @@ export class DemoStore {
   }
 
   publish(id: string): ArticleDetail {
+    const wf = this.workflowFor(id)
+    this.stageOf.set(id, wf.stages[wf.stages.length - 1].id)
     const a = this.getArticle(id)
     a.status = 'live'
     a.checkedOut = false
@@ -397,9 +457,15 @@ export class DemoStore {
   }
 
   listMyWork(reviewStage?: string): ArticleSummary[] {
+    // Articles in an intermediate (review) stage of their workflow.
     return this.articles
-      .filter((a) => demoMyWork[a.id])
-      .map((a) => ({ ...stripContent(a), ...demoMyWork[a.id], status: 'pending' as const }))
+      .map((a) => this.withStage(stripContent(a)))
+      .filter((a) => {
+        const stages = this.workflowFor(a.id).stages
+        const i = stages.findIndex((s) => s.id === a.reviewStageId)
+        return i > 0 && i < stages.length - 1
+      })
+      .map((a) => ({ ...a, status: 'pending' as const }))
       .filter((a) => !reviewStage || a.reviewStage === reviewStage)
   }
 

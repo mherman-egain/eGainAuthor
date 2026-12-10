@@ -1,5 +1,7 @@
 import type {
   ArticleDetail,
+  ArticleStageMoves,
+  ArticleWorkflow,
   ArticleSummary,
   ArticleTemplate,
   ArticleType,
@@ -74,6 +76,16 @@ export type ApiClient = {
     language?: string,
   ) => Promise<ArticleDetail>
   getVersions: (id: string, language?: string) => Promise<ArticleVersion[]>
+  /** Workflow with its ordered review stages. */
+  getArticleWorkflow: (workflowId: string) => Promise<ArticleWorkflow>
+  /** Stages the current user may move this article to (Published included when allowed). */
+  getStageMoves: (articleId: string) => Promise<ArticleStageMoves>
+  /** Check in and move a checked-out article to another (non-Published) review stage. */
+  changeStage: (
+    articleId: string,
+    reviewStageId: string,
+    language?: string,
+  ) => Promise<ArticleDetail>
   listArticleTypes: () => Promise<ArticleType[]>
   listArticleTemplates: (articleTypeId: string, language?: string) => Promise<ArticleTemplate[]>
   getArticleTemplate: (templateId: string, language?: string) => Promise<ArticleTemplate>
@@ -133,6 +145,9 @@ export function createDemoClient(): ApiClient {
     checkin: async (id) => store.checkin(id),
     publish: async (id) => store.publish(id),
     getVersions: async (id) => store.getArticle(id).versions ?? [],
+    getArticleWorkflow: async (id) => store.getWorkflow(id),
+    getStageMoves: async (id) => store.getStageMoves(id),
+    changeStage: async (id, stageId) => store.changeStage(id, stageId),
     listArticleTypes: async () => store.articleTypes,
     listArticleTemplates: async (typeId) => store.listArticleTemplates(typeId),
     getArticleTemplate: async (id) => store.getArticleTemplate(id),
@@ -187,6 +202,10 @@ export function createLiveClient(auth: RequestAuth): ApiClient {
       articlesApi.checkinArticle(auth, id, lastModifiedDate, language),
     publish: (id, lastModifiedDate, language) =>
       articlesApi.publishArticle(auth, id, lastModifiedDate, language),
+    getArticleWorkflow: (workflowId) => articlesApi.getArticleWorkflow(auth, workflowId),
+    getStageMoves: (articleId) => articlesApi.getArticleStageMoves(auth, articleId),
+    changeStage: (articleId, stageId, language) =>
+      articlesApi.changeArticleStage(auth, articleId, stageId, language),
     getVersions: (id, language) => articlesApi.getArticleVersions(auth, id, language),
     listArticleTypes: () => articlesApi.listArticleTypes(auth),
     listArticleTemplates: (typeId, language) =>
