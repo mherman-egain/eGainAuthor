@@ -10,6 +10,7 @@ import {
 import { EmptyState } from '@/components/common/EmptyState'
 import { SkeletonList } from '@/components/common/Skeleton'
 import { ConfirmDialog, Modal } from '@/components/common/Modal'
+import { StageBadge } from '@/components/workflow/WorkflowStages'
 import { useConsoleStore } from '@/store/consoleStore'
 import { useSessionStore } from '@/store/sessionStore'
 import { useToastStore } from '@/store/toastStore'
@@ -17,7 +18,7 @@ import { setArticleDragData } from '@/utils/articleDnD'
 import { articlePath, folderPath } from '@/utils/deepLinks'
 import { pasteClipboardIntoFolder, pasteSuccessMessage } from '@/utils/kbPaste'
 import { formatRelative, statusLabel } from '@/utils/format'
-import type { FolderNode } from '@/types'
+import type { ArticleSummary, FolderNode } from '@/types'
 import styles from './ArticleList.module.css'
 
 function collectFolders(nodes: FolderNode[], acc: FolderNode[] = []): FolderNode[] {
@@ -26,6 +27,24 @@ function collectFolders(nodes: FolderNode[], acc: FolderNode[] = []): FolderNode
     if (n.children) collectFolders(n.children, acc)
   }
   return acc
+}
+
+function isPublishedStage(stage: string): boolean {
+  return stage.trim().toLowerCase() === 'published'
+}
+
+/**
+ * True when a published version is live while a newer version is checked
+ * out, in a workflow stage, or still a draft.
+ */
+function hasLiveVersionBehindWork(a: ArticleSummary): boolean {
+  if (!a.publishedVersionLive) return false
+  return Boolean(
+    a.checkedOut ||
+      a.inReview ||
+      a.latestVersionIsDraft ||
+      (a.reviewStage && !isPublishedStage(a.reviewStage)),
+  )
 }
 
 export function ArticleList({ onCreateArticle }: { onCreateArticle: () => void }) {
@@ -523,9 +542,36 @@ export function ArticleList({ onCreateArticle }: { onCreateArticle: () => void }
                     {article.name}
                   </p>
                   <div className={styles.meta}>
-                    <span className={clsx(styles.pill, statusClass(article.status))}>
-                      {statusLabel(article.status)}
-                    </span>
+                    {article.reviewStage || article.workflowId ? (
+                      // Workflow stage (e.g. "SME Review"), not just Draft/Live.
+                      <StageBadge
+                        stageName={article.reviewStage}
+                        stageId={article.reviewStageId}
+                        workflowId={article.workflowId}
+                        workflowName={article.workflow}
+                        articleName={article.name}
+                        fallbackLabel={statusLabel(article.status)}
+                      />
+                    ) : (
+                      <span className={clsx(styles.pill, statusClass(article.status))}>
+                        {statusLabel(article.status)}
+                      </span>
+                    )}
+                    {hasLiveVersionBehindWork(article) ? (
+                      <span
+                        className={styles.liveAlso}
+                        title={`A published version is live. ${
+                          article.checkedOut
+                            ? 'A newer version is checked out'
+                            : article.inReview || (article.reviewStage && !isPublishedStage(article.reviewStage))
+                              ? `A newer version is in ${article.reviewStage || 'review'}`
+                              : 'A newer draft exists'
+                        }; readers still see the published version.`}
+                      >
+                        <span className={styles.liveDot} aria-hidden />
+                        Live
+                      </span>
+                    ) : null}
                     <span>ID {article.alternateId || article.id}</span>
                     <span>{article.author || article.createdBy || '—'}</span>
                     <span>{formatRelative(article.lastModifiedDate)}</span>

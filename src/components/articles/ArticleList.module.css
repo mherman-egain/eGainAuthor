@@ -160,3 +160,25 @@
   color: var(--eg-muted);
   line-height: 1.35;
 }
+
+/* Published version still live while a newer version is being worked on */
+.liveAlso {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: var(--eg-radius);
+  background: var(--eg-success-bg);
+  color: var(--eg-success);
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.liveDot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: currentColor;
+}

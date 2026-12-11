@@ -18,6 +18,10 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
 }
 
+function isTrue(v: unknown): boolean {
+  return v === true || (typeof v === 'string' && ['yes', 'true'].includes(v.toLowerCase()))
+}
+
 function pickString(...vals: unknown[]): string | undefined {
   for (const v of vals) {
     if (typeof v === 'string' && v.trim()) return v
@@ -411,6 +415,10 @@ export function mapArticleSummary(raw: unknown, folderIdFallback?: string): Arti
       o.workflowName,
     ),
     folderPath: pickString(folder.path, o.folderPath),
+    // State flags (returned with $attribute=all / returnArticleStateInfo).
+    publishedVersionLive: isTrue(o.publishedVersionIsAvailable) || undefined,
+    inReview: isTrue(o.articleInReview) || undefined,
+    latestVersionIsDraft: isTrue(o.articleLatestVersionIsDraft) || undefined,
   }
 }
 

@@ -102,6 +102,16 @@ export class DemoStore {
     this.articleTypes = [...demoArticleTypes]
   }
 
+  getFolder(id: string): FolderNode {
+    const found = findFolder(this.folders, id)
+    if (!found) throw new Error('Folder not found')
+    return {
+      ...found.node,
+      children: undefined,
+      parentId: found.parent?.id ?? found.node.parentId ?? DEMO_SHARED_FOLDER_ID,
+    }
+  }
+
   getFolderTree(): FolderNode[] {
     return cloneFolders(this.folders)
   }
@@ -227,7 +237,7 @@ export class DemoStore {
   listArticles(folderId: string): ArticleSummary[] {
     return this.articles
       .filter((a) => a.folderId === folderId)
-      .map((a) => stripContent(a))
+      .map((a) => this.withStage(stripContent(a)))
       .sort((a, b) => a.name.localeCompare(b.name))
   }
 
@@ -275,7 +285,23 @@ export class DemoStore {
     const wf = this.workflowFor(a.id)
     const stageId = this.currentStageId(a)
     const stage = wf.stages.find((s) => s.id === stageId)
-    return { ...a, workflow: wf.name, workflowId: wf.id, reviewStage: stage?.name, reviewStageId: stageId }
+    const full = this.findAny(a.id)
+    // A published version stays live while a newer one is checked out or in review.
+    const publishedVersionLive =
+      a.status === 'live' ||
+      Boolean(full?.publishDate) ||
+      Boolean(full?.versions?.some((v) => v.isPublished))
+    const isLast = stageId === wf.stages[wf.stages.length - 1].id
+    return {
+      ...a,
+      workflow: wf.name,
+      workflowId: wf.id,
+      reviewStage: stage?.name,
+      reviewStageId: stageId,
+      publishedVersionLive: publishedVersionLive || undefined,
+      inReview: !isLast && stageId !== wf.stages[0].id ? true : undefined,
+      latestVersionIsDraft: !isLast && stageId === wf.stages[0].id && publishedVersionLive ? true : undefined,
+    }
   }
 
   getWorkflow(id: string): ArticleWorkflow {

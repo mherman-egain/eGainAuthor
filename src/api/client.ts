@@ -28,6 +28,8 @@ export type ApiClient = {
   mode: 'live' | 'demo'
   auth: RequestAuth
   getFolderTree: () => Promise<FolderNode[]>
+  /** One folder (with `parentId`), used to reveal deep folders in the lazy tree. */
+  getFolder: (folderId: string) => Promise<FolderNode>
   /** Load remaining child pages for a folder that still has `hasMoreChildren`. */
   loadMoreFolderChildren: (folder: FolderNode) => Promise<FolderNode>
   createFolder: (input: CreateFolderInput) => Promise<FolderNode>
@@ -112,6 +114,7 @@ export function createDemoClient(): ApiClient {
     mode: 'demo',
     auth,
     getFolderTree: async () => store.getFolderTree(),
+    getFolder: async (id) => store.getFolder(id),
     loadMoreFolderChildren: async (folder) => ({
       ...folder,
       hasMoreChildren: false,
@@ -171,6 +174,7 @@ export function createLiveClient(auth: RequestAuth): ApiClient {
     mode: 'live',
     auth,
     getFolderTree: () => foldersApi.getFolderTree(auth),
+    getFolder: (folderId) => foldersApi.getFolder(auth, folderId),
     loadMoreFolderChildren: (folder) =>
       foldersApi.loadMoreFolderChildren(auth, folder),
     createFolder: (input) => foldersApi.createFolder(auth, input),

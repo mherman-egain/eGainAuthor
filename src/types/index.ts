@@ -88,6 +88,12 @@ export interface ArticleSummary {
   workflow?: string
   /** Workflow id (articleReviewDetails.currentWorkflow.id). */
   workflowId?: string
+  /** A published version is live (publishedVersionIsAvailable). */
+  publishedVersionLive?: boolean
+  /** The newest version is in a review stage (articleInReview). */
+  inReview?: boolean
+  /** The newest version is an unpublished draft (articleLatestVersionIsDraft). */
+  latestVersionIsDraft?: boolean
   /** Folder path when the list API returns it. */
   folderPath?: string
 }

@@ -89,6 +89,8 @@ type ConsoleStore = {
    * Reload the tree after a structural change (move/copy/delete) and re-open the
    * folders that were expanded, plus `alsoExpand` (e.g. a drop target).
    */
+  /** Expand every ancestor of `id` (loading lazy levels as needed) so it is visible. */
+  revealFolder: (id: string) => Promise<void>
   refreshFolderTree: (alsoExpand?: string[]) => Promise<void>
   /** Load folders + article types once per session (shared by every section). */
   bootWorkspace: () => Promise<void>
@@ -189,13 +191,51 @@ export const useConsoleStore = create<ConsoleStore>((set, get) => ({
     try {
       const client = useSessionStore.getState().getClient()
       const folders = await client.getFolderTree()
-      // Keep collapsed; children load when the user expands a folder.
-      // Folder selection comes from the deep-link URL (ConsolePage).
+      // Start collapsed; FolderTree reveals the open folder (revealFolder),
+      // other children load when the user expands a folder.
       set({ folders, expandedFolderIds: new Set() })
     } catch (err) {
       toastError(err, 'Failed to load folders')
     } finally {
       set({ foldersLoading: false })
+    }
+  },
+
+  revealFolder: async (id) => {
+    const client = useSessionStore.getState().getClient()
+    // Walk up from the folder until we reach one already in the loaded tree.
+    // Tree nodes know their parentId; deeper unloaded ones need GET /kb/folder/{id}.
+    const chain: string[] = []
+    let cur: string | null | undefined = id
+    for (let guard = 0; cur && guard < 30; guard++) {
+      const inTree = findFolderInTree(get().folders, cur)
+      let parentId: string | null | undefined
+      if (inTree) {
+        parentId = inTree.parentId
+      } else {
+        try {
+          parentId = (await client.getFolder(cur)).parentId
+        } catch {
+          return
+        }
+      }
+      // Stop at the hidden Shared root (its children are the tree roots).
+      const sharedRootId = get().folders[0]?.parentId
+      if (!parentId || parentId === sharedRootId) break
+      if (inTree && !findFolderInTree(get().folders, parentId)) break
+      chain.unshift(parentId)
+      cur = parentId
+    }
+    // Expand top-down; loading each level makes the next one findable.
+    for (const ancestorId of chain) {
+      if (get().selectedFolderId !== id) return // user moved on
+      if (!findFolderInTree(get().folders, ancestorId)) continue // Shared root etc.
+      if (!get().expandedFolderIds.has(ancestorId)) {
+        const next = new Set(get().expandedFolderIds)
+        next.add(ancestorId)
+        set({ expandedFolderIds: next })
+      }
+      await get().ensureFolderChildren(ancestorId)
     }
   },
 
@@ -534,6 +574,14 @@ export const useConsoleStore = create<ConsoleStore>((set, get) => ({
             version: article.version,
             includeInGenAI: article.includeInGenAI,
             articleType: article.articleType,
+            // Stage moves / publish change the workflow stage shown in the list.
+            reviewStage: article.reviewStage ?? a.reviewStage,
+            reviewStageId: article.reviewStageId ?? a.reviewStageId,
+            workflow: article.workflow ?? a.workflow,
+            workflowId: article.workflowId ?? a.workflowId,
+            publishedVersionLive: article.publishedVersionLive ?? a.publishedVersionLive,
+            inReview: article.inReview,
+            latestVersionIsDraft: article.latestVersionIsDraft,
           }
         : a,
     )

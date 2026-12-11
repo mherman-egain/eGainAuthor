@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import clsx from 'clsx'
 import type { FolderNode } from '@/types'
@@ -129,6 +129,7 @@ function FolderRow({
       <div
         role="treeitem"
         tabIndex={0}
+        data-folder-id={node.id}
         className={clsx(
           styles.nodeBtn,
           dropActive && styles.dropTarget,
@@ -275,6 +276,28 @@ export function FolderTree() {
   const getClient = useSessionStore((s) => s.getClient)
   const pushToast = useToastStore((s) => s.push)
   const navigate = useNavigate()
+  const revealFolder = useConsoleStore((s) => s.revealFolder)
+  const expandedFolderIds = useConsoleStore((s) => s.expandedFolderIds)
+
+  // Keep the open folder visible: expand its ancestors whenever the open folder
+  // changes or the tree is (re)loaded. Manual collapsing afterwards is left alone.
+  const treeLoaded = !foldersLoading && folders.length > 0
+  useEffect(() => {
+    if (!selectedFolderId || !treeLoaded) return
+    void revealFolder(selectedFolderId)
+  }, [selectedFolderId, treeLoaded, revealFolder])
+
+  // Scroll it into view once, as soon as its row is rendered.
+  const scrolledToRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!selectedFolderId || scrolledToRef.current === selectedFolderId) return
+    const row = document.querySelector(
+      `[data-folder-id="${CSS.escape(selectedFolderId)}"]`,
+    )
+    if (!row) return
+    row.scrollIntoView({ block: 'nearest' })
+    scrolledToRef.current = selectedFolderId
+  }, [selectedFolderId, expandedFolderIds, folders])
 
   const [menu, setMenu] = useState<ContextMenuState | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
